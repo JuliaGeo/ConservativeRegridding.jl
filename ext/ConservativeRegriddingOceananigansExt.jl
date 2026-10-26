@@ -32,7 +32,6 @@ function compute_cell_matrix(grid::Oceananigans.Grids.AbstractGrid)
         error("cell_matrix can only be computed for fields with non-nothing horizontal location.")
     end
 
-    arch = grid.architecture
     FT = eltype(grid)
 
     cell_matrix = Array{Tuple{FT, FT}}(undef, Nx+1, Ny+1)
@@ -41,7 +40,7 @@ function compute_cell_matrix(grid::Oceananigans.Grids.AbstractGrid)
     cpu_grid = on_architecture(CPU(), grid)
     _compute_cell_matrix!(cell_matrix, Nx+1, Ny+1, ℓx, ℓy, cpu_grid)
 
-    return on_architecture(arch, cell_matrix)
+    return cell_matrix
 end
 
 flip(::Face) = Center()
