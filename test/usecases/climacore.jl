@@ -280,7 +280,7 @@ end
         poly = Trees.getcell(se_tree, elem_idx)
         B = ClimaCoreExt.accumulate_principled_b(manifold, space, elem_idx, poly;
                                                  triangle_quad_degree = 8)
-        row_sums = vec(sum(ClimaCoreExt.compute_local_mass_matrix(space, elem_idx); dims = 2))
+        row_sums = vec(sum(ClimaCoreExt.compute_local_mass_matrix(space, Spaces.weighted_jacobian(space), elem_idx); dims = 2))
         rel_err = maximum(abs(B[i, j] / row_sums[Utilities.linear_ind((Nq, Nq), (i, j))] - 1)
                           for j in 1:Nq, i in 1:Nq)
         # What remains is the error of the interpolated Jacobian in the row sums

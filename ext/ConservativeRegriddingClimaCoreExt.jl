@@ -15,6 +15,7 @@ using ClimaCore:
     CommonSpaces, Fields, Spaces, Meshes, Quadratures, Topologies, DataLayouts, ClimaComms
 import ClimaCore
 import ClimaCore.Utilities: linear_ind
+import Adapt
 
 """
     coords_for_face(mesh::CubedSphereMesh, face_idx)::Matrix{UnitSphericalPoint}
@@ -188,7 +189,7 @@ end
 # ────────────────────────────────────────────────────────────────────────────
 
 """
-    element_jacobian_at(space, elem_idx, ξ, η) -> Float64
+    element_jacobian_at(space, WJ, elem_idx, ξ, η) -> Float64
 
 SE element Jacobian at `(ξ, η)` via Lagrange interpolation of nodal weighted-Jacobian
 values on `space`:
@@ -196,19 +197,18 @@ values on `space`:
     Jᵉ(ξ, η) ≈ Σ_{p,q} Jᵉₚᵩ ϕₚ(ξ) ϕᵩ(η)
 
 where `Jᵉₚᵩ = WJ[1, p, q, elem_idx] / (wₚ wᵩ)` is the unweighted Jacobian recovered from
-`Spaces.weighted_jacobian` storage (DataLayout indexing `(v, i, j, h)`).
+`WJ`, a host copy of `Spaces.weighted_jacobian(space)` (DataLayout indexing `(v, i, j, h)`).
 Used to evaluate the `Jᵉ` factor of the FV → SE local mass matrix at off-node quadrature
 points; the `B` weights themselves do not need it (see `accumulate_principled_b`). See the
 "FV → SE" section of `docs/src/extensions/climacore.md`.
 """
 function element_jacobian_at(space::ClimaCore.Spaces.AbstractSpectralElementSpace,
-                             elem_idx::Int, ξ, η)
+                             WJ, elem_idx::Int, ξ, η)
     qs = Spaces.quadrature_style(space)
     ξs, ws = Quadratures.quadrature_points(Float64, qs)
     Nq = length(ξs)
 
     # Index the DataLayout, not parent(...): parent arrays are 5-D `(v,i,j,f,h)`.
-    WJ = Spaces.weighted_jacobian(space)
     Mξ = Quadratures.interpolation_matrix(SVector(ξ), ξs)
     Mη = Quadratures.interpolation_matrix(SVector(η), ξs)
 
@@ -517,7 +517,7 @@ function ConservativeRegridding.Regridder(
 end
 
 """
-    compute_local_mass_matrix(space, elem_idx) -> Matrix{Float64}
+    compute_local_mass_matrix(space, WJ, elem_idx) -> Matrix{Float64}
 
 Dense `Nq² × Nq²` FV → SE local mass matrix for SE element `elem_idx`,
 
@@ -530,7 +530,7 @@ row/col flattening per `ClimaCore.Utilities.linear_ind()`. The integrand has bid
 "FV → SE" section of `docs/src/extensions/climacore.md`.
 """
 function compute_local_mass_matrix(
-    space::ClimaCore.Spaces.AbstractSpectralElementSpace, elem_idx::Int,
+    space::ClimaCore.Spaces.AbstractSpectralElementSpace, WJ, elem_idx::Int,
 )
     qs = Spaces.quadrature_style(space)
     ξs_se, _ = Quadratures.quadrature_points(Float64, qs)
@@ -554,7 +554,7 @@ function compute_local_mass_matrix(
 
         Mξ = Quadratures.interpolation_matrix(SVector(ξ), ξs_se)
         Mη = Quadratures.interpolation_matrix(SVector(η), ξs_se)
-        Jᵉ = element_jacobian_at(space, elem_idx, ξ, η)
+        Jᵉ = element_jacobian_at(space, WJ, elem_idx, ξ, η)
 
         wJ = wξ * wη * Jᵉ
         for jb in 1:Nq, ja in 1:Nq
@@ -578,9 +578,10 @@ const FULL_COVERAGE_RTOL = 1e-4
 # needs all of an element's cells at once, so `work_items` makes the element (not the
 # candidate pair) the unit of work. Assembled matrix is N_nodes × N_fv. See the "FV → SE"
 # section of docs/src/extensions/climacore.md.
-struct FVToSEIntersectionOperator{M <: GOCore.Manifold, SP}
+struct FVToSEIntersectionOperator{M <: GOCore.Manifold, SP, W}
     manifold::M
     dst_space::SP            # SE destination space
+    WJ::W                    # host copy of `Spaces.weighted_jacobian(dst_space)`
     Nq::Int
     triangle_quad_degree::Int
     Nh::Int
@@ -642,7 +643,7 @@ function (op::FVToSEIntersectionOperator)(rows, cols, vals, (elem, cells), src_t
     isempty(d) && return nothing
 
     # Phase 2: solve Mᵉ f_dst = b for each cell column, push the COO block.
-    Mᵉ = compute_local_mass_matrix(op.dst_space, elem)
+    Mᵉ = compute_local_mass_matrix(op.dst_space, op.WJ, elem)
 
     b_full = zeros(Nq^2)
     for b_vec in values(d)
@@ -711,7 +712,8 @@ function fv_to_se_l2_projection(manifold, dst, src;
     # Assemble the N_nodes × N_fv matrix via the shared parallel driver: src = SE
     # elements, dst = FV cells, with `work_items` regrouping pairs by element so the
     # per-element mass-matrix solve sees all of an element's cells at once.
-    op = FVToSEIntersectionOperator(manifold, dst, Nq, triangle_quad_degree, Nh, N_nodes, N_fv)
+    WJ = Adapt.adapt(Array, Spaces.weighted_jacobian(dst))
+    op = FVToSEIntersectionOperator(manifold, dst, WJ, Nq, triangle_quad_degree, Nh, N_nodes, N_fv)
     # Extra kwargs (e.g. `normalize`) are absorbed by the signature and not forwarded;
     # `intersection_areas` only accepts assembly kwargs.
     intersections = ConservativeRegridding.intersection_areas(

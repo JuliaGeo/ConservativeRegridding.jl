@@ -100,12 +100,12 @@ const ClimaCoreExt = Base.get_extension(ConservativeRegridding, :ConservativeReg
         elem_idx = 1
         for j in 1:Nq, i in 1:Nq
             Jᵢⱼ = WJ[1, i, j, elem_idx] / (ws[i] * ws[j])
-            Jq = ClimaCoreExt.element_jacobian_at(space, elem_idx, ξs[i], ξs[j])
+            Jq = ClimaCoreExt.element_jacobian_at(space, WJ, elem_idx, ξs[i], ξs[j])
             @test Jq ≈ Jᵢⱼ atol=1e-10
         end
 
-        @test ClimaCoreExt.element_jacobian_at(space, elem_idx, 0.0, 0.0) > 0
-        @test ClimaCoreExt.element_jacobian_at(space, elem_idx, 0.3, -0.4) > 0
+        @test ClimaCoreExt.element_jacobian_at(space, WJ, elem_idx, 0.0, 0.0) > 0
+        @test ClimaCoreExt.element_jacobian_at(space, WJ, elem_idx, 0.3, -0.4) > 0
     end
 
     @testset "accumulate_principled_b: sum equals intersection area" begin
