@@ -8,6 +8,7 @@ authors = ["Anshul Singhvi <anshulsinghvi@gmail.com>", "Milan Kloewer <milankloe
 projects = ["test", "docs", "bench", "lib/ConservativeRegriddingTestHelpers"]
 
 [deps]
+Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
 ChunkSplitters = "ae650224-84b6-46f8-82ea-d812ca08434e"
 ConstructionBase = "187b0558-2788-49d3-abe0-74a17ed4e7c9"
 DocStringExtensions = "ffbed154-4ef7-542d-bbb7-c09d3a79fcae"
@@ -42,6 +43,7 @@ ConservativeRegriddingOceananigansExt = ["KernelAbstractions", "Oceananigans"]
 ConservativeRegriddingRingGridsExt = "RingGrids"
 
 [compat]
+Adapt = "3, 4"
 ChunkSplitters = "3"
 ClimaCore = "0.15, 0.16, 1"
 ConstructionBase = "1"

@@ -142,6 +142,10 @@ end
 end
 
 import GeometryOpsCore
+import Adapt
+
+struct Float32Storage end
+Adapt.adapt_storage(::Float32Storage, x::AbstractArray) = Float32.(x)
 
 @testset "regrid! dense vs strided dispatch" begin
     function make_grid(nx, ny)
@@ -222,6 +226,13 @@ import GeometryOpsCore
         @test dst_view == reference
         @test !any(isnan, r.src_temp)
         @test !any(isnan, r.dst_temp)
+    end
+
+    @testset "Adapted storage" begin
+        r32 = Adapt.adapt(Float32Storage(), r)
+        dst = zeros(Float32, 64)
+        ConservativeRegridding.regrid!(dst, r32, Float32.(src))
+        @test dst ≈ reference rtol = 1e-6
     end
 end
 

@@ -1,6 +1,7 @@
 module ConservativeRegridding
 
 using DocStringExtensions
+import Adapt
 import LinearAlgebra
 import GeoInterface
 import GeometryOps

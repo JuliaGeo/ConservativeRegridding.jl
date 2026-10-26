@@ -49,6 +49,15 @@ Does not copy any data, i.e. regridder for forward and backward share the same u
 LinearAlgebra.transpose(regridder::Regridder) =
     Regridder(transpose(regridder.intersections), regridder.src_areas, regridder.dst_areas, regridder.src_temp, regridder.dst_temp)
 
+"""$(TYPEDSIGNATURES)
+Move every array of `regridder` to the storage `to`, e.g. `Adapt.adapt(CuArray, regridder)`."""
+Adapt.adapt_structure(to, regridder::Regridder) =
+    Regridder(Adapt.adapt(to, regridder.intersections),
+              Adapt.adapt(to, regridder.dst_areas),
+              Adapt.adapt(to, regridder.src_areas),
+              Adapt.adapt(to, regridder.dst_temp),
+              Adapt.adapt(to, regridder.src_temp))
+
 Base.size(regridder::Regridder, args...) = size(regridder.intersections, args...)
 
 function LinearAlgebra.normalize!(regridder::Regridder)
@@ -102,7 +111,6 @@ function Regridder(
     dst_areas = areas(manifold, dst, dst_tree)
     src_areas = areas(manifold, src, src_tree)
 
-    # TODO: make this GPU-compatible?
     # Allocate temporary arrays for the regridding operation -
     # in case the destination and source fields are not contiguous in memory.
     dst_temp = zeros(length(dst_areas))
