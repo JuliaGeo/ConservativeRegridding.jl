@@ -490,10 +490,11 @@ function se_to_fv_principled(manifold, dst, src; threaded, triangle_quad_degree,
     dst_areas = ConservativeRegridding.areas(manifold, dst, fv_tree)
     src_areas = Vector{eltype(dst_areas)}(se_node_weights(src))
 
-    return ConservativeRegridding.Regridder(
+    regridder = ConservativeRegridding.Regridder(
         intersections, dst_areas, src_areas,
         zeros(N_fv), zeros(N_nodes),
     )
+    return Adapt.adapt(ClimaComms.array_type(src), regridder)
 end
 
 # FV source → SE destination (per-element L2 projection)
@@ -725,10 +726,11 @@ function fv_to_se_l2_projection(manifold, dst, src;
     # inv-mass already baked into `intersections`; ones make pipeline normalize a no-op
     dst_areas = ones(N_nodes)
 
-    return ConservativeRegridding.Regridder(
+    regridder = ConservativeRegridding.Regridder(
         intersections, dst_areas, src_areas,
         zeros(N_nodes), zeros(N_fv),
     )
+    return Adapt.adapt(ClimaComms.array_type(dst), regridder)
 end
 
 ## Pipeline overrides for ClimaCore Fields
