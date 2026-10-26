@@ -45,6 +45,7 @@ include("regridder/intersection_areas.jl")
 # Intersection operators, implementing the interface defined in intersection_areas.jl
 include("regridder/intersection_operators/default_intersection_operator.jl")
 include("regridder/intersection_operators/intersection_grid_operator.jl")
+include("regridder/distributed.jl")
 
 
 @public Regridder, regrid, regrid!

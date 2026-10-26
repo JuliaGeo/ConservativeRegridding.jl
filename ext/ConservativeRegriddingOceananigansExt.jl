@@ -3,7 +3,8 @@ module ConservativeRegriddingOceananigansExt
 using Oceananigans
 using Oceananigans.Grids: ξnode, ηnode, Sides, Closed, CenterFolded
 using Oceananigans.Fields: AbstractField
-using Oceananigans.Architectures: CPU
+using Oceananigans.Architectures: CPU, architecture
+using Oceananigans.DistributedComputations: DistributedGrid, reconstruct_global_grid, concatenate_local_sizes, index2rank
 using Oceananigans.Utils: launch!, KernelParameters
 
 using KernelAbstractions: @kernel, @index
@@ -41,6 +42,22 @@ function compute_cell_matrix(grid::Oceananigans.Grids.AbstractGrid)
     _compute_cell_matrix!(cell_matrix, Nx+1, Ny+1, ℓx, ℓy, cpu_grid)
 
     return cell_matrix
+end
+
+compute_cell_matrix(grid::DistributedGrid) = compute_cell_matrix(reconstruct_global_grid(grid))
+
+# Cells of a distributed grid are numbered in the global grid, `i` fastest.
+function ConservativeRegridding.local_indices(x::Union{DistributedGrid, AbstractField{<:Any, <:Any, <:Any, <:DistributedGrid}}, n, pid)
+    arch = architecture(x)
+    nx, ny = size(x, 1), size(x, 2)
+    nxs = concatenate_local_sizes(nx, arch, 1)
+    nys = concatenate_local_sizes(ny, arch, 2)
+    rx, ry, _ = arch.local_index
+    i₀, j₀, Nx = sum(nxs[1:rx-1]), sum(nys[1:ry-1]), sum(nxs)
+    owned = vec([i₀ + i + Nx * (j₀ + j - 1) for i in 1:nx, j in 1:ny])
+    x_ends, y_ends = cumsum(nxs), cumsum(nys)
+    owner(g) = index2rank(searchsortedfirst(x_ends, mod1(g, Nx)), searchsortedfirst(y_ends, cld(g, Nx)), 1, arch.ranks...) + 1
+    return owned, owner
 end
 
 flip(::Face) = Center()

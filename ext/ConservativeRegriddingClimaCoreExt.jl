@@ -424,10 +424,13 @@ struct SEToFVIntersectionOperator{M <: GOCore.Manifold, SP}
     triangle_quad_degree::Int
     N_fv::Int
     N_nodes::Int
+    owned_cells::BitVector   # FV cells whose rows this process assembles
 end
 
 ConservativeRegridding.IntersectionReturnStyle(::SEToFVIntersectionOperator) = ConservativeRegridding.InPlace()
 ConservativeRegridding.output_matrix_size(op::SEToFVIntersectionOperator, ::Any, ::Any) = (op.N_fv, op.N_nodes)
+ConservativeRegridding.work_items(op::SEToFVIntersectionOperator, candidate_pairs) =
+    filter(((elem, cell),) -> op.owned_cells[cell], candidate_pairs)
 
 function (op::SEToFVIntersectionOperator)(rows, cols, vals, (elem, cell), src_tree, dst_tree)
     elem_poly = Trees.getcell(src_tree, elem)
@@ -477,9 +480,15 @@ function se_to_fv_principled(manifold, dst, src; threaded, triangle_quad_degree,
 
     triangle_quad_degree = something(triangle_quad_degree, 2 * (Nq - 1))
 
+    context = ClimaComms.context(src)
+    distributed = !(context isa ClimaComms.SingletonCommsContext)
+    owned_fv = distributed ? first(ConservativeRegridding.local_indices(dst, N_fv, ClimaComms.mypid(context))) : (1:N_fv)
+    owned_cells = falses(N_fv)
+    owned_cells[owned_fv] .= true
+
     # Assemble the N_fv × N_nodes matrix via the shared parallel driver: src = SE
     # elements, dst = FV cells, so candidate pairs are uniformly (elem, cell).
-    op = SEToFVIntersectionOperator(manifold, src, Nq, triangle_quad_degree, N_fv, N_nodes)
+    op = SEToFVIntersectionOperator(manifold, src, Nq, triangle_quad_degree, N_fv, N_nodes, owned_cells)
     # Extra kwargs (e.g. `normalize`) are absorbed by the signature and not forwarded;
     # `intersection_areas` only accepts assembly kwargs.
     intersections = ConservativeRegridding.intersection_areas(
@@ -490,6 +499,10 @@ function se_to_fv_principled(manifold, dst, src; threaded, triangle_quad_degree,
     dst_areas = ConservativeRegridding.areas(manifold, dst, fv_tree)
     src_areas = Vector{eltype(dst_areas)}(se_node_weights(src))
 
+    if distributed
+        owned_nodes, node_owner = ConservativeRegridding.local_indices(src, N_nodes, ClimaComms.mypid(context))
+        return DistributedRegridder(context, intersections, dst_areas[owned_fv], src_areas, owned_fv, owned_nodes, node_owner)
+    end
     regridder = ConservativeRegridding.Regridder(
         intersections, dst_areas, src_areas,
         zeros(N_fv), zeros(N_nodes),
@@ -588,6 +601,7 @@ struct FVToSEIntersectionOperator{M <: GOCore.Manifold, SP, W}
     Nh::Int
     N_nodes::Int
     N_fv::Int
+    owned_elems::UnitRange{Int}   # SE elements stored on this process, i.e. `local_elem_gidx`
 end
 
 ConservativeRegridding.IntersectionReturnStyle(::FVToSEIntersectionOperator) = ConservativeRegridding.InPlace()
@@ -600,7 +614,7 @@ function ConservativeRegridding.work_items(op::FVToSEIntersectionOperator, candi
     for (elem, cell) in candidate_pairs
         push!(cells_by_elem[elem], cell)
     end
-    return [(e, cells_by_elem[e]) for e in 1:op.Nh if !isempty(cells_by_elem[e])]
+    return [(e, cells_by_elem[e]) for e in op.owned_elems if !isempty(cells_by_elem[e])]
 end
 
 function (op::FVToSEIntersectionOperator)(rows, cols, vals, (elem, cells), src_tree, dst_tree)
@@ -644,7 +658,7 @@ function (op::FVToSEIntersectionOperator)(rows, cols, vals, (elem, cells), src_t
     isempty(d) && return nothing
 
     # Phase 2: solve Mᵉ f_dst = b for each cell column, push the COO block.
-    Mᵉ = compute_local_mass_matrix(op.dst_space, op.WJ, elem)
+    Mᵉ = compute_local_mass_matrix(op.dst_space, op.WJ, elem - first(op.owned_elems) + 1)
 
     b_full = zeros(Nq^2)
     for b_vec in values(d)
@@ -714,7 +728,8 @@ function fv_to_se_l2_projection(manifold, dst, src;
     # elements, dst = FV cells, with `work_items` regrouping pairs by element so the
     # per-element mass-matrix solve sees all of an element's cells at once.
     WJ = Adapt.adapt(Array, Spaces.weighted_jacobian(dst))
-    op = FVToSEIntersectionOperator(manifold, dst, WJ, Nq, triangle_quad_degree, Nh, N_nodes, N_fv)
+    owned_elems = Spaces.topology(dst).local_elem_gidx
+    op = FVToSEIntersectionOperator(manifold, dst, WJ, Nq, triangle_quad_degree, Nh, N_nodes, N_fv, owned_elems)
     # Extra kwargs (e.g. `normalize`) are absorbed by the signature and not forwarded;
     # `intersection_areas` only accepts assembly kwargs.
     intersections = ConservativeRegridding.intersection_areas(
@@ -725,6 +740,15 @@ function fv_to_se_l2_projection(manifold, dst, src;
     src_areas = ConservativeRegridding.areas(manifold, src, fv_tree)
     # inv-mass already baked into `intersections`; ones make pipeline normalize a no-op
     dst_areas = ones(N_nodes)
+
+    context = ClimaComms.context(dst)
+    if !(context isa ClimaComms.SingletonCommsContext)
+        pid = ClimaComms.mypid(context)
+        owned_nodes, _ = ConservativeRegridding.local_indices(dst, N_nodes, pid)
+        owned_fv, fv_owner = ConservativeRegridding.local_indices(src, N_fv, pid)
+        return DistributedRegridder(context, intersections, dst_areas[owned_nodes], src_areas[owned_fv],
+                                    owned_nodes, owned_fv, fv_owner)
+    end
 
     regridder = ConservativeRegridding.Regridder(
         intersections, dst_areas, src_areas,
@@ -757,6 +781,93 @@ function ConservativeRegridding.finalize_regridding!(
     vec_to_se_field!(dst, dst_arraylike)
     Spaces.weighted_dss!(dst)
     return dst
+end
+
+## Distributed regridding
+#
+# Under an MPI `ClimaComms` context, each process keeps the matrix rows of the entries it
+# stores and receives the source values those rows use from the processes that store them.
+# SE node `k` of element `gidx` has global index `(gidx - 1) * Nq² + k`.
+
+function ConservativeRegridding.local_indices(space::ClimaCore.Spaces.AbstractSpectralElementSpace, n, pid)
+    topology = Spaces.topology(space)
+    Nq² = Quadratures.degrees_of_freedom(Spaces.quadrature_style(space))^2
+    owned = vec([(gidx - 1) * Nq² + k for k in 1:Nq², gidx in topology.local_elem_gidx])
+    return owned, g -> topology.elempid[cld(g, Nq²)]
+end
+
+"""
+    DistributedRegridder
+
+Regridder for one process of a distributed regridding. `regridder` holds the rows of the
+destination entries this process stores; its columns are the source values those rows use,
+this process's own first, then those received from other processes. Returned by `Regridder`
+when the ClimaCore space has an MPI context.
+"""
+struct DistributedRegridder{R, V, S, G, D} <: ConservativeRegridding.AbstractRegridder
+    regridder::R
+    src_temp::V              # source values stored on this process
+    self_slots::S
+    send_slots::S
+    send_buffer::V
+    graph_context::G
+    device::D
+end
+
+function DistributedRegridder(context, A, dst_areas, src_areas, owned_dst, owned_src, src_owner)
+    pid, nprocs = ClimaComms.mypid(context), ClimaComms.nprocs(context)
+    A_local, needed = ConservativeRegridding.localize(A, owned_dst, src_owner, pid, nprocs)
+    plan = ConservativeRegridding.exchange_plan(needed, incoming_requests(context, needed), owned_src, pid)
+    nrows, ncols = size(A_local)
+    device = ClimaComms.device(context)
+    DA = ClimaComms.array_type(device)
+    regridder = Adapt.adapt(DA, ConservativeRegridding.Regridder(A_local, dst_areas, zeros(ncols), zeros(nrows), zeros(ncols)))
+    send_buffer = DA(zeros(length(plan.send_slots)))
+    received = view(regridder.src_temp, (length(plan.self_slots) + 1):ncols)
+    graph_context = ClimaComms.graph_context(context, send_buffer, plan.send_lengths, plan.send_pids,
+                                             received, plan.recv_lengths, plan.recv_pids)
+    r = DistributedRegridder(regridder, DA(zeros(length(owned_src))), DA(plan.self_slots), DA(plan.send_slots),
+                             send_buffer, graph_context, device)
+    copyto!(regridder.src_areas, exchange!(r, DA(src_areas)))
+    return r
+end
+
+# `incoming[p]` is `needed[pid]` on process `p`: the source indices `p` takes from this process.
+function incoming_requests(context, needed)
+    pid, nprocs = ClimaComms.mypid(context), ClimaComms.nprocs(context)
+    counts = zeros(Int, nprocs, nprocs)   # counts[p, q]: indices process q takes from process p
+    counts[:, pid] .= length.(needed)
+    ClimaComms.allreduce!(context, counts, +)
+    owners = [p for p in 1:nprocs if p != pid && counts[p, pid] > 0]
+    takers = [p for p in 1:nprocs if p != pid && counts[pid, p] > 0]
+    requests = zeros(Int, sum(counts[pid, takers]; init = 0))
+    graph_context = ClimaComms.graph_context(context, reduce(vcat, needed[owners]; init = Int[]), counts[owners, pid], owners,
+                                             requests, counts[pid, takers], takers)
+    ClimaComms.start(graph_context)
+    ClimaComms.finish(graph_context)
+    incoming = [Int[] for _ in 1:nprocs]
+    offsets = cumsum([0; counts[pid, takers]])
+    for (k, p) in enumerate(takers)
+        incoming[p] = requests[(offsets[k] + 1):offsets[k + 1]]
+    end
+    return incoming
+end
+
+# Gather the source values the columns of `r.regridder` use: this process's own, then those
+# received from the other processes.
+function exchange!(r::DistributedRegridder, src_values)
+    view(r.regridder.src_temp, 1:length(r.self_slots)) .= view(src_values, r.self_slots)
+    r.send_buffer .= view(src_values, r.send_slots)
+    Spaces.cuda_synchronize(r.device; blocking = true)
+    ClimaComms.start(r.graph_context)
+    ClimaComms.finish(r.graph_context)
+    return r.regridder.src_temp
+end
+
+function ConservativeRegridding.regrid!(dst_field, r::DistributedRegridder, src_field; kwargs...)
+    src_values = ConservativeRegridding.extract_source_arraylike(src_field, r; kwargs...)
+    ConservativeRegridding.initialize_regridding!(r, src_field, src_values; kwargs...)
+    return ConservativeRegridding.regrid!(dst_field, r.regridder, exchange!(r, src_values); kwargs...)
 end
 
 end
