@@ -14,7 +14,8 @@ using StaticArrays: SVector, StaticArrays
 using ClimaCore:
     CommonSpaces, Fields, Spaces, Meshes, Quadratures, Topologies, DataLayouts, ClimaComms
 import ClimaCore
-import ClimaCore.Utilities: linear_ind
+# Column-major linear index of `(i, j)` in an array of size `dims`
+linear_ind(dims, (i, j)) = LinearIndices(dims)[i, j]
 import Adapt
 
 """

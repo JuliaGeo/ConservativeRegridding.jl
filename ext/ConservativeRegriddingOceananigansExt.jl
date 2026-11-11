@@ -46,6 +46,9 @@ end
 
 compute_cell_matrix(grid::DistributedGrid) = compute_cell_matrix(reconstruct_global_grid(grid))
 
+# The global grid's tree, so that a folded grid keeps its fold-aware tree on every process.
+Trees.treeify(manifold::GOCore.Spherical, grid::DistributedGrid) = Trees.treeify(manifold, reconstruct_global_grid(grid))
+
 # Cells of a distributed grid are numbered in the global grid, `i` fastest.
 function ConservativeRegridding.local_indices(x::Union{DistributedGrid, AbstractField{<:Any, <:Any, <:Any, <:DistributedGrid}}, n, pid)
     arch = architecture(x)
@@ -208,7 +211,8 @@ function Trees.treeify(
     return Trees.KnownFullSphereExtentWrapper(tree)
 end
 
-const CenterFoldedGrid = Oceananigans.Grids.ZRegOrthogonalSphericalShellGrid{<: Number, <: Any, Sides{Closed, CenterFolded}}
+# Includes the north rank of a latitude-slab distributed grid, whose fold row is local.
+const CenterFoldedGrid = Oceananigans.Grids.ZRegOrthogonalSphericalShellGrid{<: Number, <: Any, <: Sides{<: Any, CenterFolded}}
 
 #####
 ##### `regrid!` plumbing for Oceananigans fields.
