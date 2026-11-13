@@ -2,6 +2,7 @@ module ConservativeRegriddingClimaCoreExt
 
 import ConservativeRegridding
 using ConservativeRegridding: Trees
+import Adapt
 
 import GeometryOpsCore as GOCore
 import GeometryOps as GO
