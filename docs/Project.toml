@@ -49,3 +49,6 @@ Oceananigans = "0.118, 0.119, 0.120"
 ConservativeRegridding = {path = ".."}
 GeometryBasics = {rev = "master", url = "https://github.com/JuliaGeometry/GeometryBasics.jl"}
 SphericalSpatialTrees = {rev = "main", url = "https://github.com/meggart/SphericalSpatialTrees.jl"}
+
+[compat]
+NaturalEarth = "0.1.1"
