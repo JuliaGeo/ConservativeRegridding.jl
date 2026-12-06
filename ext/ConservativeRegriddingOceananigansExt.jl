@@ -322,7 +322,7 @@ end
 
 function Fields.compute_at!(operation::RegriddedOperation, time)
     Fields.compute_at!(operation.source, time)
-    regrid!(operation.destination, operation.regridder, operation.source)
+    ConservativeRegridding.regrid!(operation.destination, operation.regridder, operation.source)
     return nothing
 end
 
