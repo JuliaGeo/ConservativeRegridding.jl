@@ -66,7 +66,7 @@ end
     regridded_operation = RegriddedOperation(coarse_field, regridder, source_operation)
     regridded_field = Field(regridded_operation)
 
-    @test location(regridded_operation) == location(coarse_field)
+    @test Oceananigans.Fields.location(regridded_operation) == Oceananigans.Fields.location(coarse_field)
 
     set!(fine_field, 1)
     compute!(regridded_field)
@@ -81,7 +81,7 @@ end
     high_level_operation = RegriddedOperation(source_operation, coarse_grid)
     high_level_field = Field(high_level_operation)
 
-    @test location(high_level_operation) == location(source_operation)
+    @test Oceananigans.Fields.location(high_level_operation) == Oceananigans.Fields.location(source_operation)
 
     set!(fine_field, 3)
     compute!(high_level_field)
