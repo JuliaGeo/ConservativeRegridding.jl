@@ -1,11 +1,12 @@
 module ConservativeRegriddingOceananigansExt
 
 using Oceananigans
+using Oceananigans.AbstractOperations: AbstractOperations, RegriddedOperation
+using Oceananigans.Architectures: Architectures, architecture, CPU
+using Oceananigans.Fields: Fields, AbstractField, Field
 using Oceananigans.Grids: ξnode, ηnode, Sides, Closed, CenterFolded
-using Oceananigans.Fields: AbstractField
-using Oceananigans.Architectures: CPU
+using Oceananigans.ImmersedBoundaries: underlying_grid
 using Oceananigans.Utils: launch!, KernelParameters
-
 using KernelAbstractions: @kernel, @index
 
 using ConservativeRegridding
@@ -304,5 +305,25 @@ on_architecture(arch, r::Regridder) =
 
 # Allow to set example data on the field
 Oceananigans.set!(field::Oceananigans.Field, f::ExampleFieldFunction) = Oceananigans.set!(field, (lon, lat, z) -> f(lon, lat))
+
+# Extend the `RegriddedOperation` type designed for ConservativeRegridding.
+function AbstractOperations.RegriddedOperation(source::AbstractField{LX, LY, LZ}, destination_grid) where {LX, LY, LZ}
+    source_architecture = architecture(source)
+    destination_grid = Architectures.on_architecture(source_architecture, destination_grid)
+    destination = Field{LX, LY, LZ}(destination_grid)
+
+    source_grid = Architectures.on_architecture(CPU(), underlying_grid(source))
+    regrid_grid = Architectures.on_architecture(CPU(), underlying_grid(destination_grid))
+    regridder = Regridder(regrid_grid, source_grid)
+    regridder = Architectures.on_architecture(source_architecture, regridder)
+
+    return AbstractOperations.RegriddedOperation(destination, regridder, source)
+end
+
+function Fields.compute_at!(operation::RegriddedOperation, time)
+    Fields.compute_at!(operation.source, time)
+    ConservativeRegridding.regrid!(operation.destination, operation.regridder, operation.source)
+    return nothing
+end
 
 end
