@@ -26,6 +26,7 @@ StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 
 [weakdeps]
 ClimaCore = "d414da3d-4745-48bb-8d80-42e94e092884"
+GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
 Healpix = "9f4e344d-96bc-545a-84a3-ae6b9e1b672b"
 Interfaces = "85a1e053-f937-4924-92a5-1367d23b7b87"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
@@ -35,6 +36,7 @@ RingGrids = "d1845624-ad4f-453b-8ff4-a8db365bf3a7"
 
 [extensions]
 ConservativeRegriddingClimaCoreExt = "ClimaCore"
+ConservativeRegriddingGPUArraysExt = ["GPUArrays", "KernelAbstractions"]
 ConservativeRegriddingHealpixExt = "Healpix"
 ConservativeRegriddingInterfacesExt = "Interfaces"
 ConservativeRegriddingNCDatasetsExt = "NCDatasets"
@@ -50,6 +52,7 @@ Extents = "0.1"
 GeoInterface = "1"
 GeometryOps = "0.1.45"
 GeometryOpsCore = "0.1.12"
+GPUArrays = "11.5, 12"
 KernelAbstractions = "0.9"
 LinearAlgebra = "1"
 Oceananigans = "0.118, 0.119, 0.120"

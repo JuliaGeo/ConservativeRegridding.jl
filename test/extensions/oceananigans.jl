@@ -5,6 +5,7 @@ using Test
 import GeometryOps as GO, GeoInterface as GI, LibGEOS
 import GeometryOps: SpatialTreeInterface as STI
 
+using NCDatasets
 using Oceananigans
 
 const OceananigansExt = Base.get_extension(ConservativeRegridding, :ConservativeRegriddingOceananigansExt)
@@ -112,4 +113,24 @@ end
     set!(coarse_rect, 1)
     ConservativeRegridding.regrid!(fine_rect, transpose(rect_regridder), coarse_rect)
     @test all(interior(fine_rect) .≈ 1)
+end
+
+@testset "on_architecture keeps regridding results and weights" begin
+    grid(Nx, Ny) = LatitudeLongitudeGrid(size = (Nx, Ny, 1), longitude = (0, 360),
+                                         latitude = (-90, 90), z = (0, 1))
+    dst, src = CenterField(grid(24, 12)), CenterField(grid(36, 18))
+    r = ConservativeRegridding.Regridder(dst, src)
+    moved = Oceananigans.Architectures.on_architecture(CPU(), r)
+
+    x, y = rand(length(src)), rand(length(dst))
+    @test ConservativeRegridding.regrid!(zeros(length(dst)), moved, x) ≈
+          ConservativeRegridding.regrid!(zeros(length(dst)), r, x)
+    @test ConservativeRegridding.regrid!(zeros(length(src)), transpose(moved), y) ≈
+          ConservativeRegridding.regrid!(zeros(length(src)), transpose(r), y)
+
+    function weights(regridder)
+        path = ConservativeRegridding.save_esmf_weights(tempname() * ".nc", regridder)
+        return NCDataset(ds -> Array(ds["S"][:]), path)
+    end
+    @test weights(moved) == weights(r)
 end
