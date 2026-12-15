@@ -27,7 +27,7 @@ function ConservativeRegridding.perform_regridding!(
     size(A) == (length(src_arraylike), length(dst_arraylike)) || throw(DimensionMismatch(
         "regridder of size $(size(regridder)) cannot map $(length(src_arraylike)) source " *
         "to $(length(dst_arraylike)) destination values"))
-    _transpose_matvec!(get_backend(dst_arraylike))(
+    _transpose_matvec!(get_backend(dst_arraylike), 64)(
         dst_arraylike, getcolptr(A), rowvals(A), nonzeros(A), src_arraylike;
         ndrange = length(dst_arraylike),
     )
