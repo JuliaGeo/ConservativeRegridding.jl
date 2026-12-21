@@ -1,11 +1,12 @@
 module ConservativeRegriddingOceananigansExt
 
 using Oceananigans
-using Oceananigans.Grids: ξnode, ηnode, RightFaceFolded, RightCenterFolded
-using Oceananigans.Fields: AbstractField
-using Oceananigans.Architectures: CPU
+using Oceananigans.AbstractOperations: AbstractOperations, RegriddedOperation
+using Oceananigans.Architectures: Architectures, architecture, CPU
+using Oceananigans.Fields: Fields, AbstractField, Field
+using Oceananigans.Grids: ξnode, ηnode, Sides, Closed, CenterFolded, FaceFolded
+using Oceananigans.ImmersedBoundaries: underlying_grid
 using Oceananigans.Utils: launch!, KernelParameters
-
 using KernelAbstractions: @kernel, @index
 
 using ConservativeRegridding
@@ -66,7 +67,7 @@ function _compute_cell_matrix!(cell_matrix, Fx, Fy, ℓx, ℓy, grid)
 end
 
 
-const RightCenterFoldedGrid = Oceananigans.Grids.ZRegOrthogonalSphericalShellGrid{<: Number, <: Any, Oceananigans.RightCenterFolded}
+const CenterFoldedGrid = Oceananigans.Grids.ZRegOrthogonalSphericalShellGrid{<: Number, <: Any, Sides{Closed, CenterFolded}}
 
 #####
 ##### `regrid!` plumbing for Oceananigans fields.
@@ -100,7 +101,7 @@ end
 # the partner of local r is Nx+1-r.
 mirror_fold_partners!(_, _) = nothing
 
-function mirror_fold_partners!(dst, grid::RightCenterFoldedGrid)
+function mirror_fold_partners!(dst, grid::CenterFoldedGrid)
     Nx = size(grid, 1)
     Ny = size(grid, 2)
     Nq = Nx ÷ 4
@@ -236,10 +237,10 @@ a `RotatedLatitudeLongitudeGrid` (periodic x, collapsed poles where the
 vertex rows coincide) or a `TripolarGrid`. The tripolar fold is read off the
 y topology:
 
-- `RightFaceFolded` (F-pivot): vertex `(a, Ny+1)` is vertex `(Nx+2-a, Ny+1)`
+- `FaceFolded` (F-pivot): vertex `(a, Ny+1)` is vertex `(Nx+2-a, Ny+1)`
   again, so the north side of fold-row cell `(i, Ny)` is a seam onto cell
   `(Nx+1-i, Ny)` (`facecross`); the two pivots are closed two-cell fans.
-- `RightCenterFolded` (U-pivot): vertex `(a, Ny+1)` is vertex `(Nx+2-a, Ny)`,
+- `CenterFolded` (U-pivot): vertex `(a, Ny+1)` is vertex `(Nx+2-a, Ny)`,
   so fold-row cell `(i, Ny)` is the same quadrilateral as `(Nx+1-i, Ny)`: the
   field layout holds the row twice. GridInterface has no verb for duplicated
   cells, so this full layout declares `tessellation = Overlapping()`, keeps
@@ -257,13 +258,13 @@ struct OceananigansCurvilinearGrid{A,M} <: AbstractStructuredGrid
     Nx::Int
     Ny::Int
     periodic_x::Bool
-    fold::Symbol            # :none, :face (RightFaceFolded), :center (RightCenterFolded)
+    fold::Symbol            # :none, :face (FaceFolded), :center (CenterFolded)
     collapsed::NTuple{2,Bool}
 end
 function OceananigansCurvilinearGrid(grid::Oceananigans.OrthogonalSphericalShellGrid)
     Nx, Ny, _ = size(grid)
     TX, TY, _ = Oceananigans.Grids.topology(grid)
-    fold = TY === RightCenterFolded ? :center : TY === RightFaceFolded ? :face : :none
+    fold = TY === Sides{Closed, CenterFolded} ? :center : TY === Sides{Closed, FaceFolded} ? :face : :none
     λ, φ = grid.λᶠᶠᵃ, grid.φᶠᶠᵃ
     m = GO.Spherical(; radius=grid.radius)
     # a pole row: every vertex of the row is the same point (a rotated lat/lon grid reaching its poles)
@@ -422,7 +423,7 @@ structured_grid(field::Oceananigans.AbstractField) = structured_grid(field.grid)
 """
     FoldedLayoutGrid(g::OceananigansCurvilinearGrid)
 
-The field layout of a U-pivot (`RightCenterFolded`) tripolar grid as the grid
+The field layout of a U-pivot (`CenterFolded`) tripolar grid as the grid
 CR regrids: every slot `i + (j - 1) Nx`, the fold row's primaries
 (CR's halves, `1:Nx÷4` and `Nx÷2+1:Nx÷2+Nx÷4`) as their cells and its
 duplicates as ghosts, a degenerate ring of zero area that the tree never
@@ -487,5 +488,25 @@ function ConservativeRegridding.asgrid(grid::Oceananigans.Grids.AbstractGrid)
 end
 ConservativeRegridding.asgrid(grid::Oceananigans.MultiRegion.MultiRegionGrid) = structured_grid(grid)
 ConservativeRegridding.asgrid(field::Oceananigans.AbstractField) = ConservativeRegridding.asgrid(field.grid)
+
+# Extend the `RegriddedOperation` type designed for ConservativeRegridding.
+function AbstractOperations.RegriddedOperation(source::AbstractField{LX, LY, LZ}, destination_grid) where {LX, LY, LZ}
+    source_architecture = architecture(source)
+    destination_grid = Architectures.on_architecture(source_architecture, destination_grid)
+    destination = Field{LX, LY, LZ}(destination_grid)
+
+    source_grid = Architectures.on_architecture(CPU(), underlying_grid(source))
+    regrid_grid = Architectures.on_architecture(CPU(), underlying_grid(destination_grid))
+    regridder = Regridder(regrid_grid, source_grid)
+    regridder = Architectures.on_architecture(source_architecture, regridder)
+
+    return AbstractOperations.RegriddedOperation(destination, regridder, source)
+end
+
+function Fields.compute_at!(operation::RegriddedOperation, time)
+    Fields.compute_at!(operation.source, time)
+    ConservativeRegridding.regrid!(operation.destination, operation.regridder, operation.source)
+    return nothing
+end
 
 end

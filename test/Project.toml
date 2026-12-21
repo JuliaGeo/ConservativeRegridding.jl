@@ -29,6 +29,7 @@ UnitSphericalGeometryCore = "374d2b58-edf9-4f97-868a-42ae1c074d0a"
 XESMF = "2e0b0046-e7a1-486f-88de-807ee8ffabe5"
 
 [compat]
+Oceananigans = "0.118, 0.119, 0.120"
 XESMF = "0.2"
 
 [sources]

@@ -21,7 +21,7 @@ using ConservativeRegriddingTestHelpers
 
 
 oceananigans_latlong_grid = Oceananigans.LatitudeLongitudeGrid(size=(360, 180, 1), longitude=(0, 360), latitude=(-90, 90), z = (0, 1), radius = GO.Spherical().radius)
-oceananigans_tripolar_grid = Oceananigans.TripolarGrid(size=(360, 180, 1), fold_topology = Oceananigans.RightFaceFolded)
+oceananigans_tripolar_grid = Oceananigans.TripolarGrid(size=(360, 180, 1), fold_topology = Oceananigans.FaceFolded)
 oceananigans_rotated_latlong_grid = Oceananigans.RotatedLatitudeLongitudeGrid(size=(90, 40, 1), longitude=(0, 360), latitude=(-90, 90), z=(0, 1), north_pole=(70, 55))
 
 oceananigans_latlong_field = Oceananigans.CenterField(oceananigans_latlong_grid)
@@ -107,6 +107,11 @@ regridder_construction_times = Pair{Tuple{String, String}, Float64}[]
         # SE → SE is unsupported (must go SE → FV → SE via two regridders).
         both_se = has_spectral_element(field1) && has_spectral_element(field2)
         both_se && continue
+
+        # Self-grid regridding still needs distinct input/output storage for mul!.
+        if i == j
+            vals2 = copy(vals2)
+        end
 
         tic = time()
         regridder = @test_nowarn ConservativeRegridding.Regridder(GO.Spherical(), field2, field1; normalize = false)

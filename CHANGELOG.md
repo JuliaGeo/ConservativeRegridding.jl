@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v0.2.20
+
+### Fixed
+- ClimaCore extension: compatibility with ClimaCore 1.0.6, which removed `Utilities.linear_ind`;
+  now uses `LinearIndices` ([#158](https://github.com/JuliaGeo/ConservativeRegridding.jl/pull/158)).
+- Tests: self-grid sweat tests use independent destinations, fixing `mul!` alias-check errors on
+  Julia 1.13.3 ([#159](https://github.com/JuliaGeo/ConservativeRegridding.jl/pull/159)).
+
+## v0.2.19
+
+### Changed
+- Widened Oceananigans compat to include 0.117.
+- Oceananigans compat now starts at 0.115. Tests and the extension use the
+  `FaceFolded`/`CenterFolded` side topologies.
+
+## v0.2.18
+
+### Fixed
+- ClimaCore extension: the `B` weights of the SE ↔ FV regridders are now integrated on the
+  manifold's sphere (not GeometryOps' default).
+- ClimaCore extension: the triangle quadrature in `accumulate_principled_b` now weights each
+  point by the area density of the radial projection onto the sphere rather than uniformly.
+- ClimaCore extension: FV → SE no longer extrapolates on elements that the source covers
+  only partly; the uncovered part now counts as zero, as in the other transfers.
+
+## v0.2.17
+
+Updated DocStringExtensions compat to 0.8, 0.9, 0.10.
+
+## v0.2.16
+
+Updated Oceananigans compat to 0.113, 0.114, 0.115, 0.116.
+
 ## v0.2.15
 
 ### Changed
