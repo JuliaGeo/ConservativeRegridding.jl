@@ -66,7 +66,7 @@ end
     @test buffers === (cache.candidate_pairs, cache.rows, cache.cols, cache.vals)
 end
 
-@testset "candidate_pairs and the positional-pairs intersection_areas" begin
+@testset "candidate_pairs and the index-pairs intersection_areas" begin
     make_grid(nx, ny; x0 = 0.0, y0 = 0.0) = [GI.Polygon([GI.LinearRing([
         (x0 + (i - 1) / nx, y0 + (j - 1) / ny), (x0 + i / nx, y0 + (j - 1) / ny),
         (x0 + i / nx, y0 + j / ny), (x0 + (i - 1) / nx, y0 + j / ny),

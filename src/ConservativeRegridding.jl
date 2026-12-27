@@ -16,6 +16,7 @@ using GeometryOpsCore: Manifold, Planar, Spherical, best_manifold
 # The engine takes GridInterface grids: `treeify` gives the tree, the hot loop
 # reads `cell_geometry`, areas are the `GeometryOps.area` of those geometries, the clipper from `cellshape`.
 using GridInterface
+using GridInterface.Trees: ForSweeps
 import GridInterface.Structured: CellBasedGrid, RegularGrid, ExplicitPolygonGrid
 
 using SciMLPublic: @public
@@ -36,6 +37,9 @@ using .MultithreadedDualDepthFirstSearch
 include("grids.jl")
 export asgrid, PolygonVectorGrid
 export ExplicitPolygonGrid, CellBasedGrid, RegularGrid
+
+# The periodic and pole seams shared by the extensions' one-face grids.
+include("utils/lattice_seams.jl")
 
 include("regridder/triangle_quadrature.jl")
 

@@ -89,7 +89,7 @@ task_local_operator(op) = op
 
 Shape of the sparse matrix [`intersection_areas`](@ref) assembles for `op`.
 
-Defaults to `(ncells(dst), ncells(src))` — the dense position domains for dst
+Defaults to `(ncells(dst), ncells(src))` — the dense index domains for dst
 rows and src columns. Operators whose counts differ from cell counts (e.g.
 spectral-element node counts, a chunk's block) may override this.
 """
@@ -154,7 +154,7 @@ order both the serial and the threaded search share. Every pair that truly
 overlaps is listed; a listed pair need not overlap.
 
 `threaded` is a `GeometryOpsCore.BoolsAsTypes`. Hand the result to the
-positional-pairs form of [`intersection_areas`](@ref) to assemble over pairs
+index-pairs form of [`intersection_areas`](@ref) to assemble over pairs
 discovered some other way, or to compare discoveries.
 """
 candidate_pairs(threaded::BoolsAsTypes, dst_tree, src_tree) =
@@ -263,7 +263,7 @@ Assemble the sparse intersection matrix between the GridInterface grids `src`
 and `dst` on `manifold`.  Returns a `SparseMatrixCSC` of the output of the
 intersection operator. The candidate pairs come from a dual-tree search of
 `src_tree` against `dst_tree` (SpatialTreeInterface trees whose leaves emit
-the grids' positions; a `GridAndTree` answers its stored tree); the operator
+the grids' cell indices; a `GridAndTree` answers its stored tree); the operator
 reads the cells of the pairs from the grids.
 
 This is more of a developer level function, which pulls together the intersection operator interface.
@@ -341,7 +341,7 @@ end
 Assemble the sparse intersection matrix between the GridInterface grids `src`
 and `dst` over the candidate `(src_index, dst_index)` pairs given, instead of
 the pairs a dual-tree search of the grids' trees would name. The pairs are in
-the grids' positions, each listed once; every pair that truly overlaps must be
+the grids' cell indices, each listed once; every pair that truly overlaps must be
 listed. The operator interface, the threading and the cache are the tree
 form's. [`candidate_pairs`](@ref) names the pairs the tree form would use, so
 the two forms assemble the same matrix from the same trees.

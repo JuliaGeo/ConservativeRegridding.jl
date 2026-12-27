@@ -7,12 +7,11 @@ import GridInterface as GrI
 using GridInterface: ncells, cell_area
 
 using Oceananigans
-using Oceananigans.Grids: RightCenterFolded
 
 const OceananigansExt = Base.get_extension(ConservativeRegridding, :ConservativeRegriddingOceananigansExt)
 
 @testset "The U-pivot layout grid keeps the field's index domain" begin
-    grid = TripolarGrid(size=(40, 20, 1), fold_topology=RightCenterFolded)
+    grid = TripolarGrid(size=(40, 20, 1), fold_topology=CenterFolded)
     g = ConservativeRegridding.asgrid(grid)
     @test g isa OceananigansExt.FoldedLayoutGrid
     @test ConservativeRegridding.asgrid(CenterField(grid)) isa OceananigansExt.FoldedLayoutGrid
@@ -21,7 +20,7 @@ const OceananigansExt = Base.get_extension(ConservativeRegridding, :Conservative
     @test GO.best_manifold(g) == GO.best_manifold(grid)
 
     # the fold row's duplicates are ghosts: zero area, a degenerate ring, never emitted
-    members = collect(GrI.parentpositions(OceananigansExt.unique_cells(g.grid)))
+    members = collect(GrI.parentindices(OceananigansExt.unique_cells(g.grid)))
     ghosts = setdiff(1:ncells(g), members)
     @test length(ghosts) == Nx ÷ 2
     @test all(k -> cell_area(g, k) == 0.0, ghosts)

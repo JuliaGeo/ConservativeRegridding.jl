@@ -202,7 +202,7 @@ grid). What `Regridder(x, ...)` regrids.
 """
 grid_of(x) = asgrid(x)
 
-# the old (native) matrix restricted to the subset's parent positions
+# the old (native) matrix restricted to the subset's parent indices
 function _restrict(R, rows, cols)
     A = R.intersections; da = R.dst_areas; sa = R.src_areas
     rows === nothing || (A = A[rows, :]; da = da[rows])
@@ -211,7 +211,7 @@ function _restrict(R, rows, cols)
 end
 _outside_is_zero(A, rows, ::Val{1}) = rows === nothing || SparseArrays.nnz(A[setdiff(1:size(A, 1), rows), :]) == 0
 _outside_is_zero(A, cols, ::Val{2}) = cols === nothing || SparseArrays.nnz(A[:, setdiff(1:size(A, 2), cols)]) == 0
-_positions(g) = g isa GrI.Subset ? collect(GrI.parentpositions(g)) : nothing
+_subset_indices(g) = g isa GrI.Subset ? collect(GrI.parentindices(g)) : nothing
 
 """
     test_weights_agree(old::Regridder, new::Regridder; rtol = 0, dst = nothing, src = nothing)
@@ -219,11 +219,11 @@ _positions(g) = g isa GrI.Subset ? collect(GrI.parentpositions(g)) : nothing
 `@test` that the regridder `new` has the same sparse pattern, weights and
 areas as `old`: bit-identical by default, within `rtol` when given. When
 `new`'s grid is a `Subset` of `old`'s (wet or unique cells), pass it as
-`dst`/`src`: the `old` matrix is compared on the subset's parent positions
+`dst`/`src`: the `old` matrix is compared on the subset's parent indices
 and the rows/columns outside must be zero.
 """
 function test_weights_agree(old, new; rtol::Real=0, dst=nothing, src=nothing)
-    rows = _positions(dst); cols = _positions(src)
+    rows = _subset_indices(dst); cols = _subset_indices(src)
     A, da, sa = _restrict(old, rows, cols)
     B = new.intersections
     @test size(A) == size(B)

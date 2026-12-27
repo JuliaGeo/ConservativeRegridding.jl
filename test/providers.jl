@@ -8,14 +8,13 @@ using Test
 using ConservativeRegridding
 using ConservativeRegriddingTestHelpers
 import GridInterface as GrI
-using GridInterface: ncells, cellshape, tessellation, isglobal, parentpositions, Subset
+using GridInterface: ncells, cellshape, tessellation, isglobal, parentindices, Subset
 using GridInterface.Structured
 import GridInterfaceConformance as GIC
 import GeometryOps as GO
 import SparseArrays
 
 using Oceananigans
-using Oceananigans.Grids: RightFaceFolded, RightCenterFolded
 using ClimaCore: CommonSpaces, Spaces, Meshes, Topologies, Domains, ClimaComms
 import Healpix
 using RingGrids
@@ -68,12 +67,12 @@ const DIAMOND_DUAL_GAPS = ["vertex fans wind CCW about the vertex", "dual cells 
 const CASES = [
     ("LatitudeLongitudeGrid 360x180", () -> LatitudeLongitudeGrid(size=(360, 180, 1), longitude=(0, 360), latitude=(-90, 90), z=(0, 1)),
         grid_of, OcExt.OceananigansLatLonGrid, 1, String[]),
-    ("TripolarGrid F-pivot 120x60", () -> TripolarGrid(size=(120, 60, 1), fold_topology=RightFaceFolded),
+    ("TripolarGrid F-pivot 120x60", () -> TripolarGrid(size=(120, 60, 1), fold_topology=FaceFolded),
         grid_of, OcExt.OceananigansCurvilinearGrid, 1, String[]),
     # the U-pivot provider's active-cell views (the layout `Regridder` regrids, `FoldedLayoutGrid`,
     # is checked in extensions/oceananigans.jl); a Subset's grid_extent is the members' union
     # while its GridAndTree answers the tree root (the parent's whole-sphere cap)
-    ("TripolarGrid U-pivot 120x60 (unique cells)", () -> TripolarGrid(size=(120, 60, 1), fold_topology=RightCenterFolded),
+    ("TripolarGrid U-pivot 120x60 (unique cells)", () -> TripolarGrid(size=(120, 60, 1), fold_topology=CenterFolded),
         g -> OcExt.unique_cells(OcExt.structured_grid(g)), Subset, 1, [SUBSET_EXTENT_GAP]),
     ("TripolarGrid U-pivot, masked (wet cells)",
         () -> ImmersedBoundaryGrid(TripolarGrid(size=(40, 20, 2), z=(-1000, 0)), GridFittedBottom(bathy)),
@@ -115,13 +114,13 @@ const CASES = [
 end
 
 @testset "providers: the U-pivot fold" begin
-    g = OcExt.structured_grid(TripolarGrid(size=(40, 20, 1), fold_topology=RightCenterFolded))
+    g = OcExt.structured_grid(TripolarGrid(size=(40, 20, 1), fold_topology=CenterFolded))
     Nx, Ny = g.Nx, g.Ny
     @test tessellation(g) isa GrI.Overlapping && g.fold === :center
     # fold-row cell (i, Ny) is the quadrilateral (Nx+1-i, Ny) again
     for i in 1:Nx
-        a = Set(collect(GrI.cell_corners(g, faceposition(g, 1, i, Ny)))); b = Set(collect(GrI.cell_corners(g, faceposition(g, 1, Nx + 1 - i, Ny))))
-        @test all(p -> any(q -> GrI._near(p, q), b), a)
+        a = Set(collect(GrI.cell_corners(g, faceindex(g, 1, i, Ny)))); b = Set(collect(GrI.cell_corners(g, faceindex(g, 1, Nx + 1 - i, Ny))))
+        @test all(p -> any(q -> isapprox(p, q; rtol=0, atol=1e-12), b), a)
     end
     u = OcExt.unique_cells(g)
     @test ncells(u) == Nx * (Ny - 1) + Nx ÷ 2 && tessellation(u) isa GrI.Overlapping
@@ -134,10 +133,10 @@ end
         end
     end
     i = 3; p = Nx + 1 - i
-    nb = GrI.neighbors(g, faceposition(g, 1, i, Ny); connectivity=GrI.Edge())
-    @test faceposition(g, 1, p, Ny - 1) in nb && length(nb) == 4
+    nb = GrI.neighbors(g, faceindex(g, 1, i, Ny); connectivity=GrI.Edge())
+    @test faceindex(g, 1, p, Ny - 1) in nb && length(nb) == 4
     # a duplicate answers as its primary
-    @test collect(GrI.neighbors(g, faceposition(g, 1, p, Ny))) == collect(GrI.neighbors(g, faceposition(g, 1, i, Ny)))
+    @test collect(GrI.neighbors(g, faceindex(g, 1, p, Ny))) == collect(GrI.neighbors(g, faceindex(g, 1, i, Ny)))
     # the masked quadtree of the unique subset emits only members
     t = GrI.treeify(u)
     @test t isa Structured.MaskedCursor
@@ -145,7 +144,7 @@ end
 end
 
 @testset "providers: the F-pivot fold" begin
-    g = OcExt.structured_grid(TripolarGrid(size=(40, 20, 1), fold_topology=RightFaceFolded))
+    g = OcExt.structured_grid(TripolarGrid(size=(40, 20, 1), fold_topology=FaceFolded))
     Nx, Ny = g.Nx, g.Ny
     @test tessellation(g) isa GrI.Tessellating
     for i in 1:Nx
@@ -159,8 +158,8 @@ end
 @testset "providers: native inputs and their grids agree (small pairs)" begin
     R(d, s) = ConservativeRegridding.Regridder(d, s; threaded=false)
     ll = LatitudeLongitudeGrid(size=(60, 30, 1), longitude=(0, 360), latitude=(-90, 90), z=(0, 1))
-    tf = TripolarGrid(size=(40, 20, 1), fold_topology=RightFaceFolded)
-    tu = TripolarGrid(size=(40, 20, 1), fold_topology=RightCenterFolded)
+    tf = TripolarGrid(size=(40, 20, 1), fold_topology=FaceFolded)
+    tu = TripolarGrid(size=(40, 20, 1), fold_topology=CenterFolded)
     for (dst, src) in ((ll, tf), (tf, ll), (ll, tu), (tu, ll))
         test_weights_agree(R(dst, src), R(grid_of(dst), grid_of(src)))
     end

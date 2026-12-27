@@ -1,6 +1,7 @@
 module ConservativeRegriddingRingGridsExt
 
 import ConservativeRegridding
+using ConservativeRegridding: lattice_crossing, lattice_fan
 
 using RingGrids
 
@@ -12,7 +13,7 @@ import StaticArrays: SA, SVector
 import GridInterface as GrI
 using GridInterface: UnitSphericalPoint
 using GridInterface.Structured
-import GridInterface.Structured: nfaces, facesize, facevertex, faceposition, facecell, facecross, facefan,
+import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
     facecolumnmajor, hasfaceaxes, faceaxes, facecoords, faceperiod, FaceSeams, seamcross
 
 

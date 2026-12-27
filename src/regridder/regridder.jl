@@ -143,7 +143,7 @@ end
     areas(grid)
 
 The areas of the cells of `grid` (anything [`asgrid`](@ref) accepts), in
-position order, measured on `manifold`: the `GeometryOps.area` of
+index order, measured on `manifold`: the `GeometryOps.area` of
 `cell_geometry(grid, i)`, the polygon the engine clips, so a regridder's
 weights sum to exactly these (a grid's own `cell_area` may be analytic, as
 a HEALPix pixel's, and differ from its polygon's area; a cell of no geometry,

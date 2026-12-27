@@ -3,7 +3,7 @@
 
 RingGrids grids as GridInterface grids, over the closed forms of this extension
 (the same vertex arithmetic as the native trees, so the weights agree bit for
-bit). Positions are ring (data) order throughout.
+bit). Indices are ring (data) order throughout.
 
 - `FullRingGrid`: one lattice face (lon × lat, south to north) with axis hooks.
 - `HEALPixRingGrid`: the 12 base faces (`healpix.jl`'s forms).
@@ -16,7 +16,7 @@ bit). Positions are ring (data) order throughout.
     FullRingGrid(grid::RingGrids.AbstractFullGrid)
 
 One lattice face on `Spherical()`: lattice `i` runs east along a ring and `j`
-south to north, so position `i + (nlat - j) nlon` is the ring-order data
+south to north, so index `i + (nlat - j) nlon` is the ring-order data
 index (`facecolumnmajor` is `false`). Vertices are the native tree's: cell
 centres at `get_lond`/`get_latd`, longitude edges a half cell west of the
 centres, latitude edges at the midpoints of neighbouring rings and pinned to
@@ -45,11 +45,10 @@ best_manifold(::FullRingGrid) = Spherical()
 nfaces(::FullRingGrid) = 1
 facesize(g::FullRingGrid, f) = (g.nlon, g.nlat)
 @inline facevertex(g::FullRingGrid, f, a, b) = @inbounds GO.UnitSphereFromGeographic()((g.lon_edges[a], g.lat_edges[g.nlat+2-b]))
-@inline faceposition(g::FullRingGrid, f, i, j) = i + (g.nlat - j) * g.nlon
+@inline faceindex(g::FullRingGrid, f, i, j) = i + (g.nlat - j) * g.nlon
 @inline facecell(g::FullRingGrid, k) = (ring = (k - 1) ÷ g.nlon + 1; (1, (k - 1) % g.nlon + 1, g.nlat + 1 - ring))
-const _FULL_SEAMS = ((true, false), (true, true))
-@inline facecross(g::FullRingGrid, f, i, j, s) = Structured._seamcross(_FULL_SEAMS[1], _FULL_SEAMS[2], g.nlon, g.nlat, i, j, s)
-facefan(g::FullRingGrid, f, a, b) = Structured._facefan(g, _FULL_SEAMS[1], _FULL_SEAMS[2], f, a, b)
+@inline facecross(g::FullRingGrid, f, i, j, s) = lattice_crossing((true, false), (true, true), g.nlon, g.nlat, i, j, s)
+facefan(g::FullRingGrid, f, a, b) = lattice_fan(g, (true, true), f, a, b)
 GrI.maxneighbors(::FullRingGrid, ::GrI.Vertex) = nothing
 facecolumnmajor(::FullRingGrid, f) = false
 hasfaceaxes(::FullRingGrid, f) = true
@@ -63,7 +62,7 @@ GrI.isglobal(::FullRingGrid) = true
     HEALPixRingGrid(grid::RingGrids.HEALPixGrid)
 
 The 12 base faces of a HEALPix grid (`nside = nlat_half ÷ 2`) on `Spherical()`,
-positions in ring order. The face lattice is turned by 180° so a cell's lattice
+indices in ring order. The face lattice is turned by 180° so a cell's lattice
 ring is `_hp_pixel_polygon`'s corner order, (x+1, y+1), (x, y+1), (x, y),
 (x+1, y): lattice vertex `(a, b)` of face `f` is the pixel-coordinate point
 `((nside+1-a)/nside, (nside+1-b)/nside)`. Pixel edges are not geodesics
@@ -82,7 +81,7 @@ best_manifold(::HEALPixRingGrid) = Spherical()
 nfaces(::HEALPixRingGrid) = 12
 facesize(g::HEALPixRingGrid, f) = (g.nside, g.nside)
 @inline facevertex(g::HEALPixRingGrid, f, a, b) = (n = g.nside; _hp_xyf2point((n + 1 - a) / n, (n + 1 - b) / n, f - 1))
-@inline faceposition(g::HEALPixRingGrid, f, i, j) = (n = g.nside; _hp_xyf2ring(n - i, n - j, f - 1, n))
+@inline faceindex(g::HEALPixRingGrid, f, i, j) = (n = g.nside; _hp_xyf2ring(n - i, n - j, f - 1, n))
 @inline facecell(g::HEALPixRingGrid, k) = ((ix, iy, f) = _hp_pix2xyf(k, g.nside); n = g.nside; (f + 1, n - ix, n - iy))
 @inline facecross(g::HEALPixRingGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 facecolumnmajor(::HEALPixRingGrid, f) = false
@@ -95,7 +94,7 @@ GrI.cellshape(::HEALPixRingGrid) = GrI.SimpleCells()
     OctaHEALPixRingGrid(grid::RingGrids.OctaHEALPixGrid)
 
 The 4 octahedral quadrants of an OctaHEALPix grid (`nside = nlat_half`) on
-`Spherical()`, positions in ring order. Quadrant `q`'s `(r, c)` diamond matrix
+`Spherical()`, indices in ring order. Quadrant `q`'s `(r, c)` diamond matrix
 (`octahealpix.jl`) is turned so that a cell's lattice ring is the native
 tree's corner order E, N, W, S: lattice cell `(i, j)` is matrix cell
 `(r, c) = (j, nside + 1 - i)`, lattice vertex `(a, b)` the rail vertex
@@ -118,7 +117,7 @@ nfaces(::OctaHEALPixRingGrid) = 4
 facesize(g::OctaHEALPixRingGrid, f) = (g.nside, g.nside)
 @inline facevertex(g::OctaHEALPixRingGrid, q, a, b) =
     GO.UnitSphereFromGeographic()(_octa_vertex_lonlat(q, b, g.nside + 2 - a, g.nside))
-@inline function faceposition(g::OctaHEALPixRingGrid, q, i, j)
+@inline function faceindex(g::OctaHEALPixRingGrid, q, i, j)
     jr, iq = _octa_rc_jqi(j, g.nside + 1 - i, g.nside)
     return _octa_jqi_ring(jr, q, iq, g.nside)
 end

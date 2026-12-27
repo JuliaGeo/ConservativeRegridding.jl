@@ -10,7 +10,7 @@ using Oceananigans.Utils: launch!, KernelParameters
 using KernelAbstractions: @kernel, @index
 
 using ConservativeRegridding
-using ConservativeRegridding: Regridder, ExampleFieldFunction
+using ConservativeRegridding: Regridder, ExampleFieldFunction, lattice_crossing, lattice_fan
 
 import GeoInterface as GI
 import GeometryOps as GO
@@ -21,9 +21,10 @@ import Oceananigans.Architectures: on_architecture
 import Extents
 import GridInterface as GrI
 using GridInterface: UnitSphericalPoint, SmallVector
+using SmallCollections: push
 using GridInterface.Structured
-import GridInterface.Structured: nfaces, facesize, facevertex, faceposition, facecell, facecross, facefan,
-    hasfaceaxes, faceaxes, facecoords, faceperiod, FaceSeams, seamcross
+import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
+    hasfaceaxes, faceaxes, facecoords, faceperiod, blockextent, FaceSeams, seamcross
 
 instantiate(L) = L()
 
@@ -146,7 +147,7 @@ Oceananigans.set!(field::Oceananigans.Field, f::ExampleFieldFunction) = Oceanani
 ##### faces. Vertices are the values CR's `compute_cell_matrix` reads through
 ##### `ξnode`/`ηnode` at (Face, Face): the grid's own λᶠᵃᵃ/φᵃᶠᵃ (lat/lon),
 ##### xᶠᵃᵃ/yᵃᶠᵃ (rectilinear) and λᶠᶠᵃ/φᶠᶠᵃ (curvilinear, tripolar, cubed-sphere
-##### panels), read in place: no vertex matrix is built. Positions are the
+##### panels), read in place: no vertex matrix is built. Indices are the
 ##### field layout `i + (j - 1) Nx` (panel-major on the cubed sphere).
 ##### `asgrid` (what `Regridder` regrids) returns them; a U-pivot tripolar
 ##### grid's field layout goes through `FoldedLayoutGrid` below.
@@ -160,6 +161,8 @@ const _USFG = GO.UnitSphereFromGeographic()
 @inline _at(x::AbstractVector, a, b, ::Val{2}) = @inbounds x[b]
 @inline _at(x::AbstractMatrix, a, b, ::Val) = @inbounds x[a, b]
 _isperiodic(TX) = TX === Oceananigans.Grids.Periodic
+# two unit-sphere points equal up to roundoff
+@inline _samepoint(p, q) = all(k -> abs(p[k] - q[k]) <= 1e-12 * (1 + abs(p[k])), 1:3)
 
 """
     OceananigansLatLonGrid(grid::LatitudeLongitudeGrid)
@@ -211,21 +214,21 @@ facesize(g::OceananigansLatLonGrid, f) = (g.Nx, g.Ny)
     sinϕ, cosϕ = g.ysc[b]
     return UnitSphericalPoint(sinϕ * cosθ, sinϕ * sinθ, cosϕ)
 end
-@inline faceposition(g::OceananigansLatLonGrid, f, i, j) = i + (j - 1) * g.Nx
+@inline faceindex(g::OceananigansLatLonGrid, f, i, j) = i + (j - 1) * g.Nx
 @inline facecell(g::OceananigansLatLonGrid, k) = (1, (k - 1) % g.Nx + 1, (k - 1) ÷ g.Nx + 1)
-@inline facecross(g::OceananigansLatLonGrid, f, i, j, s) = Structured._seamcross(g.periodic, g.collapsed, g.Nx, g.Ny, i, j, s)
-facefan(g::OceananigansLatLonGrid, f, a, b) = Structured._facefan(g, g.periodic, g.collapsed, f, a, b)
-GrI.maxneighbors(g::OceananigansLatLonGrid, ::GrI.Vertex) = Structured._vertexmaxneighbors(g.collapsed)
+@inline facecross(g::OceananigansLatLonGrid, f, i, j, s) = lattice_crossing(g.periodic, g.collapsed, g.Nx, g.Ny, i, j, s)
+facefan(g::OceananigansLatLonGrid, f, a, b) = lattice_fan(g, g.collapsed, f, a, b)
+GrI.maxneighbors(g::OceananigansLatLonGrid, ::GrI.Vertex) = any(g.collapsed) ? nothing : 8
 hasfaceaxes(::OceananigansLatLonGrid, f) = true
 faceaxes(g::OceananigansLatLonGrid, f) = (view(g.xs, 1:g.Nx+1), view(g.ys, 1:g.Ny+1))
 facecoords(g::OceananigansLatLonGrid, f, p) = g.manifold isa GOCore.Spherical ? GO.GeographicFromUnitSphere()(p) :
     (Float64(GI.x(p)), Float64(GI.y(p)))
 faceperiod(g::OceananigansLatLonGrid, f) = g.manifold isa GOCore.Spherical ? (360.0, nothing) : (nothing, nothing)
 GrI.isglobal(g::OceananigansLatLonGrid) = g.manifold isa GOCore.Spherical && g.periodic[1] && g.collapsed[1] && g.collapsed[2]
-function Structured._blockextent(::GOCore.Planar, g::OceananigansLatLonGrid, f, ir::UnitRange{Int}, jr::UnitRange{Int})
+# separable axes: a planar block's box is its end vertices
+function blockextent(g::OceananigansLatLonGrid{<:Any,<:Any,<:GOCore.Planar}, f, ir::UnitRange{Int}, jr::UnitRange{Int})
     return Extents.Extent(X=(Float64(g.xs[first(ir)]), Float64(g.xs[last(ir)+1])), Y=(Float64(g.ys[first(jr)]), Float64(g.ys[last(jr)+1])))
 end
-Structured._cellextent(m::GOCore.Planar, g::OceananigansLatLonGrid, f, i, j) = Structured._blockextent(m, g, f, i:i, j:j)
 # four axis reads: the planar quadtree's node extents are cheap
 STI.node_extent_is_expensive(::Type{<:Structured.TopDownQuadtreeCursor{<:OceananigansLatLonGrid{<:Any,<:Any,<:GOCore.Planar}}}) = false
 
@@ -268,7 +271,7 @@ function OceananigansCurvilinearGrid(grid::Oceananigans.OrthogonalSphericalShell
     λ, φ = grid.λᶠᶠᵃ, grid.φᶠᶠᵃ
     m = GO.Spherical(; radius=grid.radius)
     # a pole row: every vertex of the row is the same point (a rotated lat/lon grid reaching its poles)
-    samerow(b) = all(a -> GrI._near(_USFG((λ[a, b], φ[a, b])), _USFG((λ[1, b], φ[1, b]))), 2:Nx+1)
+    samerow(b) = all(a -> _samepoint(_USFG((λ[a, b], φ[a, b])), _USFG((λ[1, b], φ[1, b]))), 2:Nx+1)
     collapsed = fold === :none ? (samerow(1), samerow(Ny + 1)) : (false, false)
     return OceananigansCurvilinearGrid(λ, φ, m, Nx, Ny, _isperiodic(TX), fold, collapsed)
 end
@@ -276,17 +279,17 @@ GOCore.best_manifold(g::OceananigansCurvilinearGrid) = g.manifold
 nfaces(::OceananigansCurvilinearGrid) = 1
 facesize(g::OceananigansCurvilinearGrid, f) = (g.Nx, g.Ny)
 @inline facevertex(g::OceananigansCurvilinearGrid, f, a, b) = @inbounds _USFG((g.λ[a, b], g.φ[a, b]))
-@inline faceposition(g::OceananigansCurvilinearGrid, f, i, j) = i + (j - 1) * g.Nx
+@inline faceindex(g::OceananigansCurvilinearGrid, f, i, j) = i + (j - 1) * g.Nx
 @inline facecell(g::OceananigansCurvilinearGrid, k) = (1, (k - 1) % g.Nx + 1, (k - 1) ÷ g.Nx + 1)
 @inline function facecross(g::OceananigansCurvilinearGrid, f, i, j, s)
     if s == 3 && g.fold === :face
         return (1, g.Nx + 1 - i, g.Ny, 3)                # the F-pivot fold: a seam onto the mirrored cell
     end
     s == 3 && g.fold === :center && return nothing     # the U-pivot fold: no lattice crossing (see the docstring)
-    return Structured._seamcross((g.periodic_x, false), g.collapsed, g.Nx, g.Ny, i, j, s)
+    return lattice_crossing((g.periodic_x, false), g.collapsed, g.Nx, g.Ny, i, j, s)
 end
-facefan(g::OceananigansCurvilinearGrid, f, a, b) = Structured._facefan(g, (g.periodic_x, false), g.collapsed, f, a, b)
-GrI.maxneighbors(g::OceananigansCurvilinearGrid, ::GrI.Vertex) = Structured._vertexmaxneighbors(g.collapsed)
+facefan(g::OceananigansCurvilinearGrid, f, a, b) = lattice_fan(g, g.collapsed, f, a, b)
+GrI.maxneighbors(g::OceananigansCurvilinearGrid, ::GrI.Vertex) = any(g.collapsed) ? nothing : 8
 GrI.isglobal(g::OceananigansCurvilinearGrid) = g.fold === :none && g.periodic_x && g.collapsed[1] && g.collapsed[2]
 GrI.tessellation(g::OceananigansCurvilinearGrid) = g.fold === :center ? GrI.Overlapping() : GrI.Tessellating()
 
@@ -310,9 +313,13 @@ end
 unique_cells(g::AbstractStructuredGrid) = GrI.subset(g, 1:GrI.ncells(g))
 
 function GrI.neighbors(g::OceananigansCurvilinearGrid, k::Integer; connectivity::GrI.Connectivity=GrI.Vertex())
-    g.fold === :center || return Structured._structured_neighbors(g, Int(k), connectivity)
+    g.fold === :center || return _lattice_neighbors(g, Int(k), connectivity)
     return _fold_neighbors(g, Int(k), connectivity)
 end
+# GridInterface's default for a structured grid, which the method above shadows
+@inline _lattice_neighbors(g, k::Int, connectivity) =
+    invoke(GrI.neighbors, Tuple{AbstractStructuredGrid,Integer}, g, k; connectivity)
+@inline _pushnew(v::SmallVector, x) = x in v ? v : push(v, x)
 # The structured answer with the fold row's duplicates mapped onto their
 # primaries, and the fold row itself by hand: physically, the north side of
 # fold-row cell (i, Ny) meets cell (Nx+1-i, Ny-1), the cell under its twin.
@@ -321,12 +328,12 @@ function _fold_neighbors(g::OceananigansCurvilinearGrid, k::Int, connectivity)
     _, i, j = facecell(g, k)
     pos(ii, jj) = mod1(ii, Nx) + (jj - 1) * Nx
     if j < Ny
-        nb = Structured._structured_neighbors(g, k, connectivity)
+        nb = _lattice_neighbors(g, k, connectivity)
         out = SmallVector{8,Int}()
         for q in nb
             _, qi, qj = facecell(g, q)
             qj == Ny && (qi = _primary(g, qi))
-            out = Structured._add(out, pos(qi, qj))
+            out = _pushnew(out, pos(qi, qj))
         end
         return out
     end
@@ -341,7 +348,7 @@ function _fold_neighbors(g::OceananigansCurvilinearGrid, k::Int, connectivity)
     for (ii, jj) in cand
         1 <= jj <= Ny || continue
         q = pos(ii, jj)
-        q == k0 || (out = Structured._add(out, q))
+        q == k0 || (out = _pushnew(out, q))
     end
     return out
 end
@@ -358,7 +365,7 @@ function wet_cells(ibg::Oceananigans.ImmersedBoundaryGrid; k::Integer=size(ibg, 
     g = structured_grid(ibg.underlying_grid)
     ib = ibg.immersed_boundary
     keep = Int[]
-    for p in GrI.parentpositions(unique_cells(g))
+    for p in GrI.parentindices(unique_cells(g))
         _, i, j = facecell(g, p)
         Oceananigans.ImmersedBoundaries.immersed_cell(i, j, k, ibg.underlying_grid, ib) || push!(keep, p)
     end
@@ -369,7 +376,7 @@ end
     OceananigansCubedSphereGrid(grid::ConformalCubedSphereGrid)
 
 Six lattice faces, one per panel, over each panel's own `λᶠᶠᵃ`/`φᶠᶠᵃ` on
-`Spherical(; radius)`; positions are panel-major, `i + (j-1) Nx + (f-1) Nx Ny`.
+`Spherical(; radius)`; indices are panel-major, `i + (j-1) Nx + (f-1) Nx Ny`.
 The twelve panel seams are found from the panels' corner vertices
 ([`FaceSeams`](@ref GridInterface.Structured.FaceSeams)) once at construction.
 """
@@ -392,7 +399,7 @@ GOCore.best_manifold(g::OceananigansCubedSphereGrid) = g.manifold
 nfaces(::OceananigansCubedSphereGrid) = 6
 facesize(g::OceananigansCubedSphereGrid, f) = (g.Nx, g.Ny)
 @inline facevertex(g::OceananigansCubedSphereGrid, f, a, b) = @inbounds _USFG((g.λ[f][a, b], g.φ[f][a, b]))
-@inline faceposition(g::OceananigansCubedSphereGrid, f, i, j) = i + (j - 1) * g.Nx + (f - 1) * g.Nx * g.Ny
+@inline faceindex(g::OceananigansCubedSphereGrid, f, i, j) = i + (j - 1) * g.Nx + (f - 1) * g.Nx * g.Ny
 @inline function facecell(g::OceananigansCubedSphereGrid, k)
     f, r = divrem(k - 1, g.Nx * g.Ny)
     return (f + 1, r % g.Nx + 1, r ÷ g.Nx + 1)
@@ -464,9 +471,9 @@ GrI.cell_contains(g::FoldedLayoutGrid, k::Integer, p) = !_isghost(g, k) && GrI.c
 for H in (GrI.Balanced, GrI.ForSweeps, GrI.ForQueries)
     @eval GrI.leaf_capacity(g::FoldedLayoutGrid, hint::$H) = GrI.leaf_capacity(g.grid, hint)
 end
-# the provider's quadtree, its leaves skipping the ghosts and emitting the layout's positions
+# the provider's quadtree, its leaves skipping the ghosts and emitting the layout's indices
 GrI.treeify(g::FoldedLayoutGrid, n::Integer) =
-    Structured.MaskedCursor{false}(GrI.treeify(g.grid, n), GrI.parentpositions(unique_cells(g.grid)))
+    Structured.MaskedCursor{false}(GrI.treeify(g.grid, n), GrI.parentindices(unique_cells(g.grid)))
 GrI.location_is_analytic(::FoldedLayoutGrid) = false
 GrI.neighbors_are_analytic(::FoldedLayoutGrid) = true
 GrI.neighbors(g::FoldedLayoutGrid, k::Integer; kw...) = GrI.neighbors(g.grid, k; kw...)

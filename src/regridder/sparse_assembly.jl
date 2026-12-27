@@ -171,12 +171,12 @@ function _scatter_chunk!(
     ) where {Tv}
     @inbounds for entry in eachindex(chunk.cols)
         window = plan.block_to_window[_blockof(chunk.cols[entry], plan.block_width)]
-        position = cursor[window] + 1
-        cursor[window] = position
-        windows[window].rows[position] = chunk.rows[entry]
-        windows[window].cols[position] =
+        k = cursor[window] + 1
+        cursor[window] = k
+        windows[window].rows[k] = chunk.rows[entry]
+        windows[window].cols[k] =
             chunk.cols[entry] - first(plan.columns[window]) + 1
-        windows[window].vals[position] = chunk.vals[entry]
+        windows[window].vals[k] = chunk.vals[entry]
     end
     return nothing
 end

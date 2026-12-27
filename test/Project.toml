@@ -29,7 +29,7 @@ UnitSphericalGeometryCore = "374d2b58-edf9-4f97-868a-42ae1c074d0a"
 XESMF = "2e0b0046-e7a1-486f-88de-807ee8ffabe5"
 
 [compat]
-Oceananigans = "0.118, 0.119, 0.120"
+Oceananigans = "0.120"
 XESMF = "0.2"
 
 [sources]
@@ -37,10 +37,10 @@ ConservativeRegridding = {path = ".."}
 ConservativeRegriddingTestHelpers = {path = "../lib/ConservativeRegriddingTestHelpers"}
 GridInterface = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "gridinterface"}
 GridInterfaceConformance = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "gridinterface", subdir = "lib/GridInterfaceConformance"}
-GeometryOps = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore"}
-GeometryOpsCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore", subdir = "GeometryOpsCore"}
-SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore", subdir = "SpatialTreeInterface"}
-UnitSphericalGeometryCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore", subdir = "UnitSphericalGeometryCore"}
+GeometryOps = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main"}
+GeometryOpsCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "GeometryOpsCore"}
+SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "SpatialTreeInterface"}
+UnitSphericalGeometryCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "UnitSphericalGeometryCore"}
 
 [extras]
 SpatialTreeInterface = "bf42099b-6274-40f2-a94d-272408263a4f"

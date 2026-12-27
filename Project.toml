@@ -18,6 +18,7 @@ GridInterface = "ae69c2d7-6fba-4c43-9473-473fff3cdc1f"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 ProgressMeter = "92933f4c-e287-5a05-a399-4b506db050ca"
 SciMLPublic = "431bcebd-1456-4ced-9d72-93c2757fff0b"
+SmallCollections = "2b935e18-93d6-40ac-ae34-fe54c09f00e1"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 SpatialTreeInterface = "bf42099b-6274-40f2-a94d-272408263a4f"
 StableTasks = "91464d47-22a1-43fe-8b7f-2d57ee82463f"
@@ -47,10 +48,10 @@ ConservativeRegriddingRingGridsExt = "RingGrids"
 # (GeometryOps' unregistered dependency) is one.
 [sources]
 GridInterface = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "gridinterface"}
-GeometryOps = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore"}
-GeometryOpsCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore", subdir = "GeometryOpsCore"}
-SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore", subdir = "SpatialTreeInterface"}
-UnitSphericalGeometryCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "as/split-unitsphericalgeometrycore", subdir = "UnitSphericalGeometryCore"}
+GeometryOps = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main"}
+GeometryOpsCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "GeometryOpsCore"}
+SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "SpatialTreeInterface"}
+UnitSphericalGeometryCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "UnitSphericalGeometryCore"}
 
 [extras]
 
@@ -65,9 +66,10 @@ GeometryOpsCore = "0.1.12"
 GridInterface = "0.0.1"
 KernelAbstractions = "0.9"
 LinearAlgebra = "1"
-Oceananigans = "0.118, 0.119, 0.120"
+Oceananigans = "0.120"
 ProgressMeter = "1"
 SciMLPublic = "1"
+SmallCollections = "0.6.3"
 SparseArrays = "1"
 SpatialTreeInterface = "1"
 StableTasks = "0.1.7"

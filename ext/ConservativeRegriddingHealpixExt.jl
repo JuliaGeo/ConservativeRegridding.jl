@@ -13,7 +13,7 @@ import Healpix
 import GridInterface as GrI
 using GridInterface: UnitSphericalPoint
 using GridInterface.Structured
-import GridInterface.Structured: nfaces, facesize, facevertex, faceposition, facecell, facecross, facecolumnmajor,
+import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facecolumnmajor,
     FaceSeams, seamcross
 
 GOCore.best_manifold(::Healpix.HealpixMap{T, O}) where {T, O <: Healpix.Order} = GO.Spherical()
@@ -80,7 +80,7 @@ end
 ##### exactly the corner order `boundariesRing` (hence `get_pixel_corners_nested`)
 ##### emits, (x+1, y+1), (x, y+1), (x, y), (x+1, y); for a power-of-two nside the
 ##### values are bit-identical to `boundariesRing`'s `(xc ± dc, yc ± dc)`.
-##### Positions are the map's own pixel numbers (nested or ring, 1-based); the
+##### Indices are the map's own pixel numbers (nested or ring, 1-based); the
 ##### tree is the derived face quadtree. `asgrid` makes it what `Regridder` regrids.
 #####
 
@@ -91,7 +91,7 @@ end
 The pixels of a HEALPix map of order `O` (`Healpix.NestedOrder` or
 `Healpix.RingOrder`) as a 12-face structured grid on `Spherical()`; cell `k`
 is pixel `k` of the map's order. Pixel corners are `boundariesRing`'s
-(curved edges, `CurvedEdges`), positions through `xyf2pixNest`/`xyf2pixRing`.
+(curved edges, `CurvedEdges`), indices through `xyf2pixNest`/`xyf2pixRing`.
 """
 struct HealpixMapGrid{O<:Healpix.Order} <: AbstractStructuredGrid
     res::Healpix.Resolution
@@ -112,8 +112,8 @@ end
 nfaces(::HealpixMapGrid) = 12
 facesize(g::HealpixMapGrid, f) = (g.res.nside, g.res.nside)
 @inline facevertex(g::HealpixMapGrid, f, a, b) = (n = g.res.nside; _hploc((n + 1 - a) / n, (n + 1 - b) / n, f - 1))
-@inline faceposition(g::HealpixMapGrid{Healpix.NestedOrder}, f, i, j) = (n = g.res.nside; Healpix.xyf2pixNest(g.res, n - i, n - j, f - 1))
-@inline faceposition(g::HealpixMapGrid{Healpix.RingOrder}, f, i, j) = (n = g.res.nside; Healpix.xyf2pixRing(g.res, n - i, n - j, f - 1))
+@inline faceindex(g::HealpixMapGrid{Healpix.NestedOrder}, f, i, j) = (n = g.res.nside; Healpix.xyf2pixNest(g.res, n - i, n - j, f - 1))
+@inline faceindex(g::HealpixMapGrid{Healpix.RingOrder}, f, i, j) = (n = g.res.nside; Healpix.xyf2pixRing(g.res, n - i, n - j, f - 1))
 @inline facecell(g::HealpixMapGrid{Healpix.NestedOrder}, k) = ((x, y, f) = Healpix.pix2xyfNest(g.res, k); n = g.res.nside; (f + 1, n - x, n - y))
 @inline facecell(g::HealpixMapGrid{Healpix.RingOrder}, k) = ((x, y, f) = Healpix.pix2xyfRing(g.res, k); n = g.res.nside; (f + 1, n - x, n - y))
 @inline facecross(g::HealpixMapGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)

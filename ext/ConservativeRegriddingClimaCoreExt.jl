@@ -16,7 +16,7 @@ import ClimaCore
 
 import GridInterface as GrI
 using GridInterface.Structured
-import GridInterface.Structured: nfaces, facesize, facevertex, faceposition, facecell, facecross, facecolumnmajor,
+import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facecolumnmajor,
     FaceSeams, seamcross
 
 """
@@ -718,7 +718,7 @@ end
 ##### lattice faces of (ne+1)² vertices. A vertex is `coords_for_face`'s
 ##### expression evaluated at one lattice point (`Meshes._coordinates` of the
 ##### mesh at (ϕ[a], ϕ[b]) on face f, normalised), so nothing is precomputed;
-##### positions are the topology's element numbers (`orderindex`), whatever the
+##### indices are the topology's element numbers (`orderindex`), whatever the
 ##### element order (regular or a space-filling curve). The spectral-element
 ##### node interface (SE ↔ FV operators above) stays CR's; `asgrid` makes the
 ##### provider what `Regridder` regrids a topology, space or field as (the
@@ -733,7 +733,7 @@ The elements of a cubed-sphere mesh as a six-face structured grid on
 `Spherical(; radius = mesh.domain.radius)`: face `f` is the mesh's panel `f`,
 cell `(i, j)` its element `(i, j, f)`, whose vertices are the mesh coordinates
 at `LinRange(-1, 1, ne + 1)` (the matrix `coords_for_face` builds, one point
-at a time). Positions are `topology.orderindex[i, j, f]`, so a Gilbert-ordered
+at a time). Indices are `topology.orderindex[i, j, f]`, so a Gilbert-ordered
 topology keeps its element numbers (`facecolumnmajor` is `false` then). The
 twelve panel seams come from the faces' corner vertices at construction.
 """
@@ -762,7 +762,7 @@ facesize(g::ClimaCoreCubedSphereGrid, f) = (g.ne, g.ne)
     coord = Meshes._coordinates(g.mesh, g.ϕ[a], g.ϕ[b], f)
     return normalize(UnitSphericalPoint(coord.x1, coord.x2, coord.x3))
 end
-@inline faceposition(g::ClimaCoreCubedSphereGrid, f, i, j) = @inbounds Int(g.orderindex[i, j, f])
+@inline faceindex(g::ClimaCoreCubedSphereGrid, f, i, j) = @inbounds Int(g.orderindex[i, j, f])
 @inline facecell(g::ClimaCoreCubedSphereGrid, k) = (e = @inbounds(g.elemorder[k]); (Int(e[3]), Int(e[1]), Int(e[2])))
 @inline facecross(g::ClimaCoreCubedSphereGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 facecolumnmajor(g::ClimaCoreCubedSphereGrid, f) = g.columnmajor

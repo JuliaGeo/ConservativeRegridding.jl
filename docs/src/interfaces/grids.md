@@ -70,12 +70,12 @@ extents, such as `SpatialTreeInterface.dual_depth_first_search`.
 
 Regrid part of a grid (the wet cells of an ocean grid, one region's cells) by
 passing a `Subset`: `GridInterface.subset(grid, cells)` for strictly ascending
-positions `cells`. A subset is a grid in its own right with positions
+indices `cells`. A subset is a grid in its own right with indices
 `1:length(cells)`, so the weight matrix is sized to the members, and its tree
 is the parent's own tree restricted by `GridInterface.subtree(grid, cells)`:
-the same nodes and extents, children whose `position_span` (a bound on the
-parent positions under a node) misses every member dropped, leaves emitting
-members only. A custom tree takes part by answering `position_span(node)`; a
+the same nodes and extents, children whose `index_span` (a bound on the
+parent indices under a node) misses every member dropped, leaves emitting
+members only. A custom tree takes part by answering `index_span(node)`; a
 tree that cannot say cheaply answers `nothing` and is filtered at its leaves,
 and a grid with no tree of its own gets an R-tree over the members.
 
@@ -85,7 +85,7 @@ For shared-vertex quadrilaterals (one or several faces), subtype
 `GridInterface.Structured.AbstractStructuredGrid` and implement the face
 geometry and seam hooks (`facesize`, `facevertex`, `facecross`, ...): the
 quadtree cursor, extents, neighbours and point location follow. `nfaces`
-defaults to one; `faceposition` and `facecell` default to concatenated
+defaults to one; `faceindex` and `facecell` default to concatenated
 column-major face numbering. Override those mappings for native field
 ordering, as the ClimaCore, Healpix and RingGrids providers do.
 Custom numbering also declares `facecolumnmajor` false when needed.
