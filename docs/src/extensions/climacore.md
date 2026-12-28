@@ -253,3 +253,14 @@ regrid!(fv_vals, R_se2fv, src_field)
 b = vec(sum(R_se2fv.intersections; dims = 1))  # Σ_k B(k,(e,i,j)) = ∫_e ϕ_i ϕ_j dA
 @assert sum(fv_vals .* R_se2fv.dst_areas) ≈ sum(b .* ClimaCoreExt.se_field_to_vec(src_field))
 ```
+
+## Quadrature helpers
+
+The intersection weights ``B`` are integrated with these rules from
+`ConservativeRegridding.TriangleQuadrature`.
+
+```@docs
+ConservativeRegridding.TriangleQuadrature.reference_rule
+ConservativeRegridding.TriangleQuadrature.fan_triangulate
+ConservativeRegridding.TriangleQuadrature.planar_triangle_area
+```

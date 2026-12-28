@@ -1,9 +1,9 @@
 using ConservativeRegridding
-using ConservativeRegridding: Trees
 using StaticArrays
 using Statistics
 using Test
 import GeometryOps as GO, GeoInterface as GI, LibGEOS
+import GridInterface
 
 using ClimaCore:
     CommonSpaces, Fields, Spaces, Meshes, Quadratures, Topologies, Domains, ClimaComms
@@ -80,7 +80,7 @@ end
 
     ConservativeRegridding.regrid!(latlon_vals, regridder, src_field)
 
-    fv_areas = ConservativeRegridding.areas(GO.Spherical(), Trees.treeify(latlon_grid))
+    fv_areas = ConservativeRegridding.areas(GO.Spherical(), latlon_grid)
     @test isapprox(
         sum(latlon_vals .* fv_areas),
         sum(src_field);
@@ -112,7 +112,7 @@ end
 
     ConservativeRegridding.regrid!(latlon_vals, regridder, src_field)
 
-    fv_areas = ConservativeRegridding.areas(GO.Spherical(), Trees.treeify(latlon_grid))
+    fv_areas = ConservativeRegridding.areas(GO.Spherical(), latlon_grid)
     @test isapprox(
         sum(latlon_vals .* fv_areas),
         sum(src_field);
@@ -188,7 +188,7 @@ end
     roundtrip_field = Fields.zeros(space)
     ConservativeRegridding.regrid!(roundtrip_field, bwd, fv_vals)
 
-    fv_areas = ConservativeRegridding.areas(GO.Spherical(), Trees.treeify(latlon_grid))
+    fv_areas = ConservativeRegridding.areas(GO.Spherical(), latlon_grid)
     @test isapprox(sum(fv_vals .* fv_areas), sum(src_field); rtol=1e-2, atol=10.0)
 end
 
@@ -275,10 +275,10 @@ end
     Nq = Quadratures.degrees_of_freedom(Spaces.quadrature_style(space))
     ij_linear_ind = LinearIndices((Base.OneTo(Nq), Base.OneTo(Nq)))
     manifold = GO.Spherical()
-    se_tree = Trees.treeify(manifold, space)
+    se_grid = ConservativeRegridding.asgrid(space)
     # A cube-corner element (most distorted) and an element at the center of a face.
     for elem_idx in (1, 8 + 7 * 16)
-        poly = Trees.getcell(se_tree, elem_idx)
+        poly = GridInterface.cell_geometry(se_grid, elem_idx)
         B = ClimaCoreExt.accumulate_principled_b(manifold, space, elem_idx, poly;
                                                  triangle_quad_degree = 8)
         row_sums = vec(sum(ClimaCoreExt.compute_local_mass_matrix(space, elem_idx); dims = 2))
@@ -298,7 +298,7 @@ end
         z = (0, 1), radius = GO.Spherical().radius,
     )
     regridder = ConservativeRegridding.Regridder(space, band; threaded = false)
-    band_areas = ConservativeRegridding.areas(GO.Spherical(), Trees.treeify(band))
+    band_areas = ConservativeRegridding.areas(GO.Spherical(), band)
     lat = ClimaCoreExt.se_field_to_vec(Fields.coordinate_field(space).lat)
     lon = ClimaCoreExt.se_field_to_vec(Fields.coordinate_field(space).long)
 
