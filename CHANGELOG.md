@@ -5,13 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v0.2.25
 
 ### Fixed
 - Regridding with a regridder moved to the GPU by `on_architecture` gives the same result on
   every call. A GPUArrays extension sums each destination entry in one thread instead of
-  calling cuSPARSE, whose sparse matrix-vector product accumulates with atomics. Backward
-  regridding with `transpose` of such a regridder still uses cuSPARSE.
+  calling cuSPARSE or rocSPARSE, whose sparse matrix-vector products are not reproducible.
+  Backward regridding with `transpose` of such a regridder still uses them.
+- Float32 fields can be regridded on the GPU with a Float64 regridder (forward only).
 
 ### Changed
 - `on_architecture` stores the intersections of a `Regridder` by rows, so its

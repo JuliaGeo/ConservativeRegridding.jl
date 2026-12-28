@@ -16,7 +16,9 @@ using Test
     gpu = Regridder(transpose(JLSparseMatrixCSC(sparse(transpose(A)))),
                     jl(dst_areas), jl(src_areas), jl(zeros(ndst)), jl(zeros(nsrc)))
 
-    dst = jl(zeros(ndst))
-    regrid!(dst, gpu, jl(src))
-    @test Array(dst) ≈ regrid!(zeros(ndst), cpu, src)
+    for FT in (Float32, Float64)
+        dst = jl(zeros(FT, ndst))
+        regrid!(dst, gpu, jl(FT.(src)))
+        @test Array(dst) ≈ regrid!(zeros(ndst), cpu, src)
+    end
 end
