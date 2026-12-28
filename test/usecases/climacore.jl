@@ -3,7 +3,7 @@ using StaticArrays
 using Statistics
 using Test
 import GeometryOps as GO, GeoInterface as GI, LibGEOS
-import GridInterface as GrI
+import GridInterface
 
 using ClimaCore:
     CommonSpaces, Fields, Spaces, Meshes, Quadratures, Topologies, Domains, ClimaComms
@@ -278,7 +278,7 @@ end
     se_grid = ConservativeRegridding.asgrid(space)
     # A cube-corner element (most distorted) and an element at the center of a face.
     for elem_idx in (1, 8 + 7 * 16)
-        poly = GrI.cell_geometry(se_grid, elem_idx)
+        poly = GridInterface.cell_geometry(se_grid, elem_idx)
         B = ClimaCoreExt.accumulate_principled_b(manifold, space, elem_idx, poly;
                                                  triangle_quad_degree = 8)
         row_sums = vec(sum(ClimaCoreExt.compute_local_mass_matrix(space, elem_idx); dims = 2))

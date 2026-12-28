@@ -14,7 +14,7 @@ using ClimaCore:
     CommonSpaces, Fields, Spaces, Meshes, Quadratures, Topologies, DataLayouts, ClimaComms
 import ClimaCore
 
-import GridInterface as GrI
+import GridInterface
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facecolumnmajor,
     FaceSeams, seamcross
@@ -377,8 +377,8 @@ ConservativeRegridding.IntersectionReturnStyle(::SEToFVIntersectionOperator) = C
 ConservativeRegridding.output_matrix_size(op::SEToFVIntersectionOperator, ::Any, ::Any) = (op.N_fv, op.N_nodes)
 
 function (op::SEToFVIntersectionOperator)(rows, cols, vals, (elem, cell), src, dst)
-    elem_poly = GrI.cell_geometry(src, elem)
-    cell_poly = GrI.cell_geometry(dst, cell)
+    elem_poly = GridInterface.cell_geometry(src, elem)
+    cell_poly = GridInterface.cell_geometry(dst, cell)
 
     intersection_result = if op.manifold isa GOCore.Spherical
         GO.intersection(GO.ConvexConvexSutherlandHodgman(op.manifold),
@@ -418,13 +418,13 @@ function se_to_fv_principled(manifold, dst, src; threaded, triangle_quad_degree,
     # the FV side as the grid CR regrids, the SE elements as their provider grid
     fv = ConservativeRegridding.asgrid(manifold, dst)
     se = ClimaCoreCubedSphereGrid(src)
-    fv_tree = GrI.treeify(fv; leaf_capacity = GrI.ForSweeps())
-    se_tree = GrI.treeify(se; leaf_capacity = GrI.ForSweeps())
+    fv_tree = GridInterface.treeify(fv; leaf_capacity = GridInterface.ForSweeps())
+    se_tree = GridInterface.treeify(se; leaf_capacity = GridInterface.ForSweeps())
 
     Nq = Quadratures.degrees_of_freedom(Spaces.quadrature_style(src))
     Nh = Meshes.nelements(Topologies.mesh(Spaces.topology(src)))
     N_nodes = Nq^2 * Nh
-    N_fv = GrI.ncells(fv)
+    N_fv = GridInterface.ncells(fv)
 
     triangle_quad_degree = something(triangle_quad_degree, 2 * (Nq - 1))
 
@@ -558,12 +558,12 @@ end
 function (op::FVToSEIntersectionOperator)(rows, cols, vals, (elem, cells), src, dst)
     Nq = op.Nq
     ij_linear_ind = LinearIndices((Base.OneTo(Nq), Base.OneTo(Nq)))
-    elem_poly = GrI.cell_geometry(src, elem)
+    elem_poly = GridInterface.cell_geometry(src, elem)
 
     # Phase 1: accumulate B for this element, keyed by destination cell, value = Nq² vector.
     d = Dict{Int, Vector{Float64}}()
     for cell in cells
-        cell_poly = GrI.cell_geometry(dst, cell)
+        cell_poly = GridInterface.cell_geometry(dst, cell)
 
         intersection_result = if op.manifold isa GOCore.Spherical
             GO.intersection(GO.ConvexConvexSutherlandHodgman(op.manifold),
@@ -655,13 +655,13 @@ function fv_to_se_l2_projection(manifold, dst, src;
                                 threaded, triangle_quad_degree, kwargs...)
     se = ClimaCoreCubedSphereGrid(dst)
     fv = ConservativeRegridding.asgrid(manifold, src)
-    se_tree = GrI.treeify(se; leaf_capacity = GrI.ForSweeps())
-    fv_tree = GrI.treeify(fv; leaf_capacity = GrI.ForSweeps())
+    se_tree = GridInterface.treeify(se; leaf_capacity = GridInterface.ForSweeps())
+    fv_tree = GridInterface.treeify(fv; leaf_capacity = GridInterface.ForSweeps())
 
     Nq = Quadratures.degrees_of_freedom(Spaces.quadrature_style(dst))
     Nh = Meshes.nelements(Topologies.mesh(Spaces.topology(dst)))
     N_nodes = Nq^2 * Nh
-    N_fv = GrI.ncells(fv)
+    N_fv = GridInterface.ncells(fv)
 
     triangle_quad_degree = something(triangle_quad_degree, 2 * (Nq - 1))
 
@@ -766,8 +766,8 @@ end
 @inline facecell(g::ClimaCoreCubedSphereGrid, k) = (e = @inbounds(g.elemorder[k]); (Int(e[3]), Int(e[1]), Int(e[2])))
 @inline facecross(g::ClimaCoreCubedSphereGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 facecolumnmajor(g::ClimaCoreCubedSphereGrid, f) = g.columnmajor
-GrI.isglobal(::ClimaCoreCubedSphereGrid) = true
-GrI.chunks(g::ClimaCoreCubedSphereGrid) = Structured.TileChunks(g, (16, 16))
+GridInterface.isglobal(::ClimaCoreCubedSphereGrid) = true
+GridInterface.chunks(g::ClimaCoreCubedSphereGrid) = Structured.TileChunks(g, (16, 16))
 
 """
     ConservativeRegridding.asgrid(topology::Topologies.Topology2D)

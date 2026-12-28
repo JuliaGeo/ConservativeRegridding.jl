@@ -4,13 +4,13 @@ using Test
 import GeometryOps as GO, GeoInterface as GI
 import GeometryOpsCore
 import Extents
-import GridInterface as GrI
+import GridInterface
 using SparseArrays
 
 # CR's grid for a bare input (a corner or polygon matrix, an axis pair) and the tree
 # `Regridder` sweeps it with.
 cr_grid(manifold, x) = ConservativeRegridding.asgrid(manifold, x)
-sweep_tree(grid) = GrI.treeify(grid; leaf_capacity = GrI.ForSweeps())
+sweep_tree(grid) = GridInterface.treeify(grid; leaf_capacity = GridInterface.ForSweeps())
 
 @testset "Polygon matrices preserve storage order independently of topology" begin
     polygon(i, j) = GI.Polygon([GI.LinearRing([
@@ -18,10 +18,10 @@ sweep_tree(grid) = GrI.treeify(grid; leaf_capacity = GrI.ForSweeps())
     cells = [polygon(i, j) for i in 0:5, j in 0:3]
     polygons = reshape(vec(cells)[mod.(7 .* (0:23), 24) .+ 1], 6, 4)
     grid = cr_grid(GO.Planar(), polygons)
-    @test grid isa GrI.Structured.AbstractLatticeGrid
-    @test !(grid isa GrI.Structured.AbstractStructuredGrid)
-    @test all(k -> GrI.cell_geometry(grid, k) === polygons[k], eachindex(polygons))
-    @test sort(GrI.subtree_indices(sweep_tree(grid))) == collect(eachindex(polygons))
+    @test grid isa GridInterface.Structured.AbstractLatticeGrid
+    @test !(grid isa GridInterface.Structured.AbstractStructuredGrid)
+    @test all(k -> GridInterface.cell_geometry(grid, k) === polygons[k], eachindex(polygons))
+    @test sort(GridInterface.subtree_indices(sweep_tree(grid))) == collect(eachindex(polygons))
 
     destination = (range(0.0, 6.0; length=13), range(0.0, 4.0; length=9))
     reference = ConservativeRegridding.Regridder(destination, vec(polygons);
@@ -495,7 +495,7 @@ GO.SpatialTreeInterface.getchild(w::LyingWeightTree, i::Int) =
     LyingWeightTree(GO.SpatialTreeInterface.getchild(w.tree, i), w.total)
 GO.SpatialTreeInterface.child_indices_extents(w::LyingWeightTree) =
     GO.SpatialTreeInterface.child_indices_extents(w.tree)
-GrI.split_weight(w::LyingWeightTree) = w.total
+GridInterface.split_weight(w::LyingWeightTree) = w.total
 
 # Model the Cartesian XYZ extents stored by a packed unit-spherical tree while keeping
 # exactly the same topology, leaf indices, and cell geometry as the cap cursor it wraps.
@@ -515,7 +515,7 @@ GO.SpatialTreeInterface.node_extent(w::XYZExtentTree) =
 GO.SpatialTreeInterface.child_indices_extents(w::XYZExtentTree) =
     ((i, convert(Extents.Extent, e))
      for (i, e) in GO.SpatialTreeInterface.child_indices_extents(w.tree))
-GrI.split_weight(w::XYZExtentTree) = GrI.split_weight(w.tree)
+GridInterface.split_weight(w::XYZExtentTree) = GridInterface.split_weight(w.tree)
 
 # Two trees that share no intersecting cell pair must yield an all-zero matrix, not an
 # error. The threaded path used to hit `reduce` over an empty collection at two places:

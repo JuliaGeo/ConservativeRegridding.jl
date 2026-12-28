@@ -92,6 +92,6 @@ GridInterface.ncells(g::PolygonVectorGrid) = length(g.polygons)
 GOCore.best_manifold(g::PolygonVectorGrid) = g.manifold
 GridInterface.cellshape(::PolygonVectorGrid) = GridInterface.GeneralCells()
 GridInterface.cell_geometry(g::PolygonVectorGrid, i::Integer) = g.polygons[i]
-GridInterface.cell_geometry_is_expensive(::PolygonVectorGrid) = false
+GridInterface.has_expensive_cell_geometry(::PolygonVectorGrid) = false
 Base.show(io::IO, g::PolygonVectorGrid) =
     print(io, "PolygonVectorGrid(", length(g.polygons), " polygons on ", g.manifold, ")")

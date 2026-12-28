@@ -14,21 +14,24 @@ To regrid your own grid type, implement GridInterface for it.
 ## The verbs the regridder uses
 
 ```julia
-import GridInterface as GrI
+import GridInterface
 import GeometryOpsCore as GOCore
 
-struct MyGrid <: GrI.AbstractGrid ... end
+struct MyGrid{M<:GOCore.Manifold} <: GridInterface.AbstractGrid
+    manifold::M   # GOCore.Spherical(), GOCore.Planar(), ...
+    ...
+end
 
-GrI.ncells(g::MyGrid) = <number of cells>
-GrI.cell_geometry(g::MyGrid, i::Integer) = <polygon of cell i (1-based)>
-GOCore.best_manifold(g::MyGrid) = GOCore.Spherical()   # or Planar()
+GridInterface.ncells(g::MyGrid) = <number of cells>
+GridInterface.cell_geometry(g::MyGrid, i::Integer) = <polygon of cell i (1-based)>
+GOCore.best_manifold(g::MyGrid) = g.manifold
 ```
 
 | verb | what the regridder does with it |
 |---|---|
 | `ncells(grid)` | sizes the weight matrix, `(ncells(dst), ncells(src))`; rows and columns are the linear indices of the field data |
 | `cell_geometry(grid, i)` | the polygon the clipper sees; spherical grids use `UnitSphericalPoint` vertices, e.g. `GI.Polygon(SA[GI.LinearRing(SA[p1, p2, p3, p4, p1])])` |
-| `best_manifold(grid)` | the manifold areas and intersections are measured on; both grids must agree, or the manifold is passed as `Regridder(manifold, dst, src)` |
+| `best_manifold(grid)` | the manifold the grid stores, which areas and intersections are measured on (areas in the square of its radius unit); both grids must agree, or the manifold is passed as `Regridder(manifold, dst, src)` |
 | `cell_extent(grid, i)` | bounds the cell for the tree: a `SphericalCap`, or an `Extents.Extent` on the plane; default: the geometry's extent |
 | `cellshape(grid)` | picks the clipper: single-ring cells (`ConvexCells()` or `SimpleCells()`) on both sides select the convex-convex Sutherland-Hodgman clip; `GeneralCells()` on either side selects GeometryOps' general clipper |
 | `treeify(grid; leaf_capacity)` | the tree the sweep walks ([below](@ref "The tree")) |
@@ -108,7 +111,7 @@ emit the grid's cell indices works (an `STRtree` of the polygons, say).
 
 - [ ] `ncells` matches the field's linear index domain
 - [ ] `cell_geometry` winds counter-clockwise with the right vertex type
-- [ ] `best_manifold` returns the right manifold
+- [ ] the grid stores its manifold and `best_manifold` returns that field
 - [ ] `cellshape` says `ConvexCells()` only for convex cells
 - [ ] `tessellation` says `Overlapping()` when cells duplicate
 - [ ] `treeify` emits every cell index once (`GridInterface.subtree_indices`)

@@ -1,7 +1,7 @@
 using Test
 using ConservativeRegridding
 using ConservativeRegridding: RegularGrid, CellBasedGrid
-import GridInterface as GrI
+import GridInterface
 using GridInterface.Structured: TopDownQuadtreeCursor
 
 import ConservativeRegridding as CR
@@ -14,7 +14,7 @@ import GeometryOps: SpatialTreeInterface as STI
 const _spherical_intersects = Extents.intersects
 
 # the tree `Regridder` sweeps a grid with (4x4 leaves) and the finest cursor (2x2 leaves)
-sweep_tree(grid) = GrI.treeify(grid; leaf_capacity = GrI.ForSweeps())
+sweep_tree(grid) = GridInterface.treeify(grid; leaf_capacity = GridInterface.ForSweeps())
 
 function pairs_generic(predicate, tree1, tree2)
     pairs = Tuple{Int,Int}[]
@@ -87,7 +87,7 @@ function STI.child_indices_extents(node::CountedLeafEntriesNode)
     node.counter.n += 1
     return STI.child_indices_extents(node.node)
 end
-GrI.split_weight(node::CountedLeafEntriesNode) = GrI.split_weight(node.node)
+GridInterface.split_weight(node::CountedLeafEntriesNode) = GridInterface.split_weight(node.node)
 
 @testset "weighted_dual_depth_first_search" begin
     @testset "same candidate set, deterministic weighted order" begin

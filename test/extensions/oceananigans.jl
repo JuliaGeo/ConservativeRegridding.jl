@@ -3,7 +3,7 @@ using Statistics
 using Test
 import GeometryOps as GO, GeoInterface as GI, LibGEOS
 import GeometryOps: SpatialTreeInterface as STI
-import GridInterface as GrI
+import GridInterface
 using GridInterface: ncells, cell_area
 
 using Oceananigans
@@ -20,17 +20,18 @@ const OceananigansExt = Base.get_extension(ConservativeRegridding, :Conservative
     @test GO.best_manifold(g) == GO.best_manifold(grid)
 
     # the fold row's duplicates are ghosts: zero area, a degenerate ring, never emitted
-    members = collect(GrI.parentindices(OceananigansExt.unique_cells(g.grid)))
+    members = collect(GridInterface.parentindices(OceananigansExt.unique_cells(g.grid)))
     ghosts = setdiff(1:ncells(g), members)
     @test length(ghosts) == Nx ÷ 2
     @test all(k -> cell_area(g, k) == 0.0, ghosts)
-    @test all(k -> GrI.cell_extent(g, k).radius == 0.0, ghosts)
-    @test !any(k -> GrI.cell_contains(g, k, GrI.cell_centroid(g, 1)), ghosts)   # a ghost contains nothing
+    @test all(k -> GridInterface.cell_extent(g, k).radius == 0.0, ghosts)
+    # a ghost contains nothing
+    @test !any(k -> GridInterface.cell_contains(g, k, GridInterface.cell_centroid(g, 1)), ghosts)
     @test all(k -> cell_area(g, k) == cell_area(g.grid, k), members)
 
-    tree = GrI.treeify(g; leaf_capacity = GrI.ForSweeps())
-    @test tree isa GrI.Structured.MaskedCursor
-    @test sort(GrI.subtree_indices(tree)) == members
+    tree = GridInterface.treeify(g; leaf_capacity = GridInterface.ForSweeps())
+    @test tree isa GridInterface.Structured.MaskedCursor
+    @test sort(GridInterface.subtree_indices(tree)) == members
     emitted = Int[]
     STI.depth_first_search(_ -> true, tree) do i
         push!(emitted, i)

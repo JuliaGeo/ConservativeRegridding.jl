@@ -7,10 +7,10 @@
 using Test
 using ConservativeRegridding
 using ConservativeRegriddingTestHelpers
-import GridInterface as GrI
+import GridInterface
 using GridInterface: ncells, cellshape, tessellation, isglobal, parentindices, Subset
 using GridInterface.Structured
-import GridInterfaceConformance as GIC
+import GridInterfaceConformance
 import GeometryOps as GO
 import SparseArrays
 
@@ -31,7 +31,7 @@ const RGExt = Base.get_extension(ConservativeRegridding, :ConservativeRegridding
 # ---------------------------------------------------------------------------
 _known(law, known) = any(k -> occursin(k, law), known)
 function conformance_grid(grid; name, known=String[], nsamples=64, kw...)
-    rep = GIC.check_grid(grid; name, nsamples, kw...)
+    rep = GridInterfaceConformance.check_grid(grid; name, nsamples, kw...)
     @testset "$name" begin
         for r in rep.results
             if r.status === :pass
@@ -116,37 +116,39 @@ end
 @testset "providers: the U-pivot fold" begin
     g = OcExt.structured_grid(TripolarGrid(size=(40, 20, 1), fold_topology=CenterFolded))
     Nx, Ny = g.Nx, g.Ny
-    @test tessellation(g) isa GrI.Overlapping && g.fold === :center
+    @test tessellation(g) isa GridInterface.Overlapping && g.fold === :center
     # fold-row cell (i, Ny) is the quadrilateral (Nx+1-i, Ny) again
     for i in 1:Nx
-        a = Set(collect(GrI.cell_corners(g, faceindex(g, 1, i, Ny)))); b = Set(collect(GrI.cell_corners(g, faceindex(g, 1, Nx + 1 - i, Ny))))
+        a = Set(collect(GridInterface.cell_corners(g, faceindex(g, 1, i, Ny))))
+        b = Set(collect(GridInterface.cell_corners(g, faceindex(g, 1, Nx + 1 - i, Ny))))
         @test all(p -> any(q -> isapprox(p, q; rtol=0, atol=1e-12), b), a)
     end
     u = OcExt.unique_cells(g)
-    @test ncells(u) == Nx * (Ny - 1) + Nx ÷ 2 && tessellation(u) isa GrI.Overlapping
-    @test sum(i -> GrI.cell_area(u, i), 1:ncells(u)) ≈ sum(i -> GrI.cell_area(g, i), 1:Nx*(Ny-1)) +
-        sum(i -> GrI.cell_area(g, i), (Ny-1)*Nx .+ (1:Nx)) / 2
+    @test ncells(u) == Nx * (Ny - 1) + Nx ÷ 2 && tessellation(u) isa GridInterface.Overlapping
+    @test sum(i -> GridInterface.cell_area(u, i), 1:ncells(u)) ≈ sum(i -> GridInterface.cell_area(g, i), 1:Nx*(Ny-1)) +
+        sum(i -> GridInterface.cell_area(g, i), (Ny-1)*Nx .+ (1:Nx)) / 2
     # neighbours across the fold are symmetric on the unique cells and reach the cell under the twin
     for k in 1:ncells(u)
-        for q in GrI.neighbors(u, k)
-            @test k in GrI.neighbors(u, q)
+        for q in GridInterface.neighbors(u, k)
+            @test k in GridInterface.neighbors(u, q)
         end
     end
     i = 3; p = Nx + 1 - i
-    nb = GrI.neighbors(g, faceindex(g, 1, i, Ny); connectivity=GrI.Edge())
+    nb = GridInterface.neighbors(g, faceindex(g, 1, i, Ny); connectivity=GridInterface.Edge())
     @test faceindex(g, 1, p, Ny - 1) in nb && length(nb) == 4
     # a duplicate answers as its primary
-    @test collect(GrI.neighbors(g, faceindex(g, 1, p, Ny))) == collect(GrI.neighbors(g, faceindex(g, 1, i, Ny)))
+    @test collect(GridInterface.neighbors(g, faceindex(g, 1, p, Ny))) ==
+        collect(GridInterface.neighbors(g, faceindex(g, 1, i, Ny)))
     # the masked quadtree of the unique subset emits only members
-    t = GrI.treeify(u)
+    t = GridInterface.treeify(u)
     @test t isa Structured.MaskedCursor
-    @test sort(GrI.subtree_indices(t)) == 1:ncells(u)
+    @test sort(GridInterface.subtree_indices(t)) == 1:ncells(u)
 end
 
 @testset "providers: the F-pivot fold" begin
     g = OcExt.structured_grid(TripolarGrid(size=(40, 20, 1), fold_topology=FaceFolded))
     Nx, Ny = g.Nx, g.Ny
-    @test tessellation(g) isa GrI.Tessellating
+    @test tessellation(g) isa GridInterface.Tessellating
     for i in 1:Nx
         x = facecross(g, 1, i, Ny, 3)
         @test x == (1, Nx + 1 - i, Ny, 3) && facecross(g, 1, x[2], x[3], x[4]) == (1, i, Ny, 3)

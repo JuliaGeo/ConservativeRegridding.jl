@@ -1,6 +1,6 @@
 using ConservativeRegridding
 using ConservativeRegridding: PolygonVectorGrid
-import GridInterface as GrI
+import GridInterface
 using Test
 
 import GeometryOps as GO, GeoInterface as GI
@@ -79,8 +79,8 @@ end
     str2 = SortTileRecursiveTree.STRtree(polys2)
     # Pair each polygon vector with its STRtree through `GridAndTree`, so the regridder
     # reuses the tree instead of building the fallback R-tree.
-    str_tree1 = GrI.GridAndTree(PolygonVectorGrid(GO.Planar(), polys1), str1)
-    str_tree2 = GrI.GridAndTree(PolygonVectorGrid(GO.Planar(), polys2), str2)
+    str_tree1 = GridInterface.GridAndTree(PolygonVectorGrid(GO.Planar(), polys1), str1)
+    str_tree2 = GridInterface.GridAndTree(PolygonVectorGrid(GO.Planar(), polys2), str2)
 
     R = ConservativeRegridding.Regridder(GO.Planar(), str_tree1, str_tree2; normalize=false)
     A = R.intersections

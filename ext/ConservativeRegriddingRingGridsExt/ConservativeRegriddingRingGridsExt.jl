@@ -10,11 +10,11 @@ import GeometryOps as GO
 import GeoInterface as GI
 import StaticArrays: SA, SVector
 
-import GridInterface as GrI
+import GridInterface
 using GridInterface: UnitSphericalPoint
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
-    facecolumnmajor, hasfaceaxes, faceaxes, facecoords, faceperiod, FaceSeams, seamcross
+    facecolumnmajor, has_faceaxes, faceaxes, facecoords, faceperiod, FaceSeams, seamcross
 
 
 best_manifold(grid::RingGrids.AbstractGrid) = Spherical()

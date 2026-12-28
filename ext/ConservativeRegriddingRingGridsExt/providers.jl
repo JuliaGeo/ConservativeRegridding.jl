@@ -49,13 +49,13 @@ facesize(g::FullRingGrid, f) = (g.nlon, g.nlat)
 @inline facecell(g::FullRingGrid, k) = (ring = (k - 1) ÷ g.nlon + 1; (1, (k - 1) % g.nlon + 1, g.nlat + 1 - ring))
 @inline facecross(g::FullRingGrid, f, i, j, s) = lattice_crossing((true, false), (true, true), g.nlon, g.nlat, i, j, s)
 facefan(g::FullRingGrid, f, a, b) = lattice_fan(g, (true, true), f, a, b)
-GrI.maxneighbors(::FullRingGrid, ::GrI.Vertex) = nothing
+GridInterface.maxneighbors(::FullRingGrid, ::GridInterface.Vertex) = nothing
 facecolumnmajor(::FullRingGrid, f) = false
-hasfaceaxes(::FullRingGrid, f) = true
+has_faceaxes(::FullRingGrid, f) = true
 faceaxes(g::FullRingGrid, f) = (g.lon_edges, view(g.lat_edges, g.nlat+1:-1:1))
 facecoords(::FullRingGrid, f, p) = GO.GeographicFromUnitSphere()(p)
 faceperiod(::FullRingGrid, f) = (360.0, nothing)
-GrI.isglobal(::FullRingGrid) = true
+GridInterface.isglobal(::FullRingGrid) = true
 
 # --- HEALPix: 12 faces ----------------------------------------------------------------
 """
@@ -85,9 +85,9 @@ facesize(g::HEALPixRingGrid, f) = (g.nside, g.nside)
 @inline facecell(g::HEALPixRingGrid, k) = ((ix, iy, f) = _hp_pix2xyf(k, g.nside); n = g.nside; (f + 1, n - ix, n - iy))
 @inline facecross(g::HEALPixRingGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 facecolumnmajor(::HEALPixRingGrid, f) = false
-GrI.isglobal(::HEALPixRingGrid) = true
-GrI.edgekind(::HEALPixRingGrid) = GrI.CurvedEdges()
-GrI.cellshape(::HEALPixRingGrid) = GrI.SimpleCells()
+GridInterface.isglobal(::HEALPixRingGrid) = true
+GridInterface.edgekind(::HEALPixRingGrid) = GridInterface.CurvedEdges()
+GridInterface.cellshape(::HEALPixRingGrid) = GridInterface.SimpleCells()
 
 # --- OctaHEALPix: 4 quadrant faces ----------------------------------------------------
 """
@@ -128,16 +128,16 @@ end
 end
 @inline facecross(g::OctaHEALPixRingGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 facecolumnmajor(::OctaHEALPixRingGrid, f) = false
-GrI.isglobal(::OctaHEALPixRingGrid) = true
-GrI.cellshape(::OctaHEALPixRingGrid) = GrI.SimpleCells()
+GridInterface.isglobal(::OctaHEALPixRingGrid) = true
+GridInterface.cellshape(::OctaHEALPixRingGrid) = GridInterface.SimpleCells()
 function _octa_ring(g::OctaHEALPixRingGrid, k::Integer)
     jr, q, iq = _octa_ring_jqi(Int(k), g.nside)
     cr = _octa_corners(g.nside, jr, q, iq)
     f = GO.UnitSphereFromGeographic()
     return Structured.Corners((f(cr.E), f(cr.N), f(cr.W), f(cr.S)))
 end
-GrI.cell_boundary(g::OctaHEALPixRingGrid, k::Integer) = _octa_ring(g, k)
-GrI.cell_corners(g::OctaHEALPixRingGrid, k::Integer) = _octa_ring(g, k)
+GridInterface.cell_boundary(g::OctaHEALPixRingGrid, k::Integer) = _octa_ring(g, k)
+GridInterface.cell_corners(g::OctaHEALPixRingGrid, k::Integer) = _octa_ring(g, k)
 
 # --- reduced grids: stored polygons ---------------------------------------------------
 """
@@ -149,7 +149,7 @@ so the E, N, W, S corners of every cell are kept (4 points per cell, as the
 native fallback tree keeps its polygons), in ring order. The tree is the
 generic R-tree.
 """
-struct ReducedRingGrid <: GrI.AbstractGrid
+struct ReducedRingGrid <: GridInterface.AbstractGrid
     rings::Vector{SVector{4,UnitSphericalPoint{Float64}}}     # E, N, W, S (CCW)
 end
 function ReducedRingGrid(grid::RingGrids.AbstractGrid)
@@ -159,12 +159,12 @@ function ReducedRingGrid(grid::RingGrids.AbstractGrid)
              for k in axes(E, 2)]
     return ReducedRingGrid(rings)
 end
-GrI.ncells(g::ReducedRingGrid) = length(g.rings)
+GridInterface.ncells(g::ReducedRingGrid) = length(g.rings)
 best_manifold(::ReducedRingGrid) = Spherical()
-GrI.cellshape(::ReducedRingGrid) = GrI.SimpleCells()
-GrI.cell_boundary(g::ReducedRingGrid, k::Integer) = g.rings[k]
-GrI.isglobal(::ReducedRingGrid) = true
-GrI.cell_geometry_is_expensive(::ReducedRingGrid) = false
+GridInterface.cellshape(::ReducedRingGrid) = GridInterface.SimpleCells()
+GridInterface.cell_boundary(g::ReducedRingGrid, k::Integer) = g.rings[k]
+GridInterface.isglobal(::ReducedRingGrid) = true
+GridInterface.has_expensive_cell_geometry(::ReducedRingGrid) = false
 
 """
     ringgrid(grid::RingGrids.AbstractGrid) -> GridInterface grid

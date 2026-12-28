@@ -15,7 +15,7 @@ using LinearAlgebra: cross, dot, norm
 import ConservativeRegridding
 using ConservativeRegridding: TriangleQuadrature, asgrid
 
-import GridInterface as GrI
+import GridInterface
 import GeometryOpsCore as GOC
 
 export has_tripolar, has_rotated, has_spectral_element, has_full_ring_grid, has_cell_crossing_dateline
@@ -99,14 +99,14 @@ function test_order_symmetry(regridder, src_field, dst_field;
     worst = 0.0
     for s in axes(A, 2)  # src cell
         isempty(SparseArrays.nzrange(A, s)) && continue
-        src_cell = GrI.cell_geometry(src_grid, s)
+        src_cell = GridInterface.cell_geometry(src_grid, s)
         sa = regridder.src_areas[s]
         for k in SparseArrays.nzrange(A, s)
             d = rows[k]
             fwd = vals[k]
             denom = min(sa, regridder.dst_areas[d])
             (isfinite(fwd) && denom > 0) || continue
-            rev = op(GrI.cell_geometry(dst_grid, d), src_cell)  # reverse clip order
+            rev = op(GridInterface.cell_geometry(dst_grid, d), src_cell)  # reverse clip order
             isfinite(rev) || continue
             worst = max(worst, abs(fwd - rev) / denom)
         end
@@ -161,7 +161,7 @@ independent: numerator and normalizer share `integrator`). Zero-solid-angle cell
 """
 function set_field_values!(field, values, fun; integrator = SphericalPolygonIntegrator(; degree = 8))
     grid = asgrid(field)
-    polys = (GrI.cell_geometry(grid, i) for i in 1:GrI.ncells(grid))
+    polys = (GridInterface.cell_geometry(grid, i) for i in 1:GridInterface.ncells(grid))
     values .= Iterators.map(polys) do poly
         points = GI.getpoint(GI.getexterior(poly))
         solid_angle = integrator(points, _ -> 1.0)
@@ -211,7 +211,7 @@ function _restrict(R, rows, cols)
 end
 _outside_is_zero(A, rows, ::Val{1}) = rows === nothing || SparseArrays.nnz(A[setdiff(1:size(A, 1), rows), :]) == 0
 _outside_is_zero(A, cols, ::Val{2}) = cols === nothing || SparseArrays.nnz(A[:, setdiff(1:size(A, 2), cols)]) == 0
-_subset_indices(g) = g isa GrI.Subset ? collect(GrI.parentindices(g)) : nothing
+_subset_indices(g) = g isa GridInterface.Subset ? collect(GridInterface.parentindices(g)) : nothing
 
 """
     test_weights_agree(old::Regridder, new::Regridder; rtol = 0, dst = nothing, src = nothing)

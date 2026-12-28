@@ -10,7 +10,7 @@ import GeometryOps: UnitSpherical
 # Import Healpix as a regular Julia package
 import Healpix
 
-import GridInterface as GrI
+import GridInterface
 using GridInterface: UnitSphericalPoint
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facecolumnmajor,
@@ -118,18 +118,18 @@ facesize(g::HealpixMapGrid, f) = (g.res.nside, g.res.nside)
 @inline facecell(g::HealpixMapGrid{Healpix.RingOrder}, k) = ((x, y, f) = Healpix.pix2xyfRing(g.res, k); n = g.res.nside; (f + 1, n - x, n - y))
 @inline facecross(g::HealpixMapGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 facecolumnmajor(::HealpixMapGrid, f) = false
-GrI.isglobal(::HealpixMapGrid) = true
-GrI.edgekind(::HealpixMapGrid) = GrI.CurvedEdges()
-GrI.cellshape(::HealpixMapGrid) = GrI.SimpleCells()
-GrI.location_is_analytic(::HealpixMapGrid) = true
+GridInterface.isglobal(::HealpixMapGrid) = true
+GridInterface.edgekind(::HealpixMapGrid) = GridInterface.CurvedEdges()
+GridInterface.cellshape(::HealpixMapGrid) = GridInterface.SimpleCells()
+GridInterface.has_analytic_location(::HealpixMapGrid) = true
 # Healpix.jl's own point location, checked against the geodesic ring (the
 # pixel's curved edges and the ring differ near the edges), else the tree.
-function GrI.cellat(g::HealpixMapGrid{O}, p) where {O}
-    p = GrI.check_point(GO.Spherical(), p)
+function GridInterface.cellat(g::HealpixMapGrid{O}, p) where {O}
+    p = GridInterface.check_point(GO.Spherical(), p)
     θ = acos(clamp(p[3], -1.0, 1.0)); ϕ = mod(atan(p[2], p[1]), 2π)
     k = O === Healpix.NestedOrder ? Healpix.ang2pixNest(g.res, θ, ϕ) : Healpix.ang2pixRing(g.res, θ, ϕ)
-    GrI.cell_contains(g, k, p) && return k
-    return GrI.fallback_cellat(GO.Spherical(), g, p)
+    GridInterface.cell_contains(g, k, p) && return k
+    return GridInterface.fallback_cellat(GO.Spherical(), g, p)
 end
 
 """

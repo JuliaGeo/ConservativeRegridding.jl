@@ -4,7 +4,7 @@ using Test
 using RingGrids
 import GeometryOps as GO, GeometryOpsCore as GOCore
 import GeometryOps: SpatialTreeInterface as STI
-import GridInterface as GrI
+import GridInterface
 using GridInterface: ncells, cell_geometry, cell_area
 
 const RingGridsExt = Base.get_extension(ConservativeRegridding, :ConservativeRegriddingRingGridsExt)
@@ -20,9 +20,9 @@ const REDUCED_GRIDS = (OctahedralGaussianGrid, OctahedralClenshawGrid, Octaminim
     @test ncells(g) == length(field)
     @test GOCore.best_manifold(g) == GO.Spherical()
     @test GOCore.best_manifold(field) == GO.Spherical()
-    tree = GrI.treeify(g; leaf_capacity = GrI.ForSweeps())
+    tree = GridInterface.treeify(g; leaf_capacity = GridInterface.ForSweeps())
     @test STI.isspatialtree(typeof(tree))
-    @test sort(GrI.subtree_indices(tree)) == 1:ncells(g)
+    @test sort(GridInterface.subtree_indices(tree)) == 1:ncells(g)
 
     # Cells tile the sphere and are counterclockwise (positive area).
     cell_areas = [cell_area(g, i) for i in 1:ncells(g)]

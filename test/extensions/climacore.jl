@@ -1,5 +1,5 @@
 using ConservativeRegridding
-import GridInterface as GrI
+import GridInterface
 using Statistics
 using Test
 import GeometryOps as GO, GeoInterface as GI, LibGEOS
@@ -126,7 +126,7 @@ const ClimaCoreExt = Base.get_extension(ConservativeRegridding, :ConservativeReg
         for face in 1:6
             ne = Topologies.mesh(Spaces.topology(space)).ne
             elem_idx = (face - 1) * ne^2 + 1
-            poly = GrI.cell_geometry(se_grid, elem_idx)
+            poly = GridInterface.cell_geometry(se_grid, elem_idx)
             B = ClimaCoreExt.accumulate_principled_b(
                 GO.Spherical(), space, elem_idx, poly;
                 triangle_quad_degree = 2 * (Nq - 1),

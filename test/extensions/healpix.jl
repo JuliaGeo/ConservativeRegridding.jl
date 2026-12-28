@@ -4,7 +4,7 @@ using Test
 import GeometryOps as GO, GeometryOpsCore as GOCore
 import GeoInterface as GI
 import GeometryOps: SpatialTreeInterface as STI
-import GridInterface as GrI
+import GridInterface
 using GridInterface: ncells, cell_geometry, cell_area
 using GridInterface.Structured: nfaces
 
@@ -59,10 +59,10 @@ const HealpixExt = Base.get_extension(ConservativeRegridding, :ConservativeRegri
 
     @testset "the tree emits every pixel once" begin
         g = HealpixExt.HealpixMapGrid{Healpix.NestedOrder}(4)
-        tree = GrI.treeify(g; leaf_capacity = GrI.ForSweeps())
+        tree = GridInterface.treeify(g; leaf_capacity = GridInterface.ForSweeps())
         @test STI.isspatialtree(typeof(tree))
         @test STI.node_extent(tree) isa GO.UnitSpherical.SphericalCap
-        @test sort(GrI.subtree_indices(tree)) == 1:ncells(g)
+        @test sort(GridInterface.subtree_indices(tree)) == 1:ncells(g)
         idxs = Int[]
         STI.depth_first_search(_ -> true, tree) do i
             push!(idxs, i)

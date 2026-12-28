@@ -6,7 +6,7 @@
 
 using Chairmarks
 import ConservativeRegridding as CR
-import GridInterface as GrI
+import GridInterface
 import Extents
 import GeometryOps as GO
 
@@ -35,8 +35,8 @@ function main()
     y = collect(range(0.0, 1.0; length = n + 1))
     grid1 = CR.RegularGrid(GO.Planar(), x1, y)
     grid2 = CR.RegularGrid(GO.Planar(), x2, y)
-    tree1 = GrI.Structured.TopDownQuadtreeCursor(grid1, 1; leafsize = (leaf, leaf))
-    tree2 = GrI.Structured.TopDownQuadtreeCursor(grid2, 1; leafsize = (leaf, leaf))
+    tree1 = GridInterface.Structured.TopDownQuadtreeCursor(grid1, 1; leafsize = (leaf, leaf))
+    tree2 = GridInterface.Structured.TopDownQuadtreeCursor(grid2, 1; leafsize = (leaf, leaf))
 
     expected = traverse(tree1, tree2)
     sample = @b traverse($tree1, $tree2)

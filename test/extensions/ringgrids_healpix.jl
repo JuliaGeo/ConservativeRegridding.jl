@@ -6,7 +6,7 @@ import Healpix
 import GeometryOps as GO, GeometryOpsCore as GOCore
 import GeoInterface as GI
 import GeometryOps: SpatialTreeInterface as STI
-import GridInterface as GrI
+import GridInterface
 using GridInterface: ncells, cell_geometry, cell_area
 using GridInterface.Structured: nfaces
 
@@ -16,7 +16,7 @@ const RingGridsExt = Base.get_extension(ConservativeRegridding, :ConservativeReg
 leaves(node) = STI.isleaf(node) ? [node] :
     reduce(vcat, (leaves(STI.getchild(node, i)) for i in 1:STI.nchild(node)))
 
-sweep_tree(g) = GrI.treeify(g; leaf_capacity = GrI.ForSweeps())
+sweep_tree(g) = GridInterface.treeify(g; leaf_capacity = GridInterface.ForSweeps())
 
 @testset "HEALPix provider: asgrid" begin
     field = rand(HEALPixGrid, 8)               # nlat_half = 8, nside = 4
@@ -43,7 +43,7 @@ end
         @test g isa RingGridsExt.HEALPixRingGrid
         @test g.nside == nside
         @test ncells(g) == 12 * nside^2
-        @test sort(GrI.subtree_indices(sweep_tree(g))) == 1:12nside^2
+        @test sort(GridInterface.subtree_indices(sweep_tree(g))) == 1:12nside^2
     end
 end
 

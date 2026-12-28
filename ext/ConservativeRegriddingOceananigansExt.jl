@@ -19,12 +19,12 @@ import GeometryOps: SpatialTreeInterface as STI
 import Oceananigans.Architectures: on_architecture
 
 import Extents
-import GridInterface as GrI
+import GridInterface
 using GridInterface: UnitSphericalPoint, SmallVector
 using SmallCollections: push
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
-    hasfaceaxes, faceaxes, facecoords, faceperiod, blockextent, FaceSeams, seamcross
+    has_faceaxes, faceaxes, facecoords, faceperiod, blockextent, FaceSeams, seamcross
 
 instantiate(L) = L()
 
@@ -218,13 +218,14 @@ end
 @inline facecell(g::OceananigansLatLonGrid, k) = (1, (k - 1) % g.Nx + 1, (k - 1) ÷ g.Nx + 1)
 @inline facecross(g::OceananigansLatLonGrid, f, i, j, s) = lattice_crossing(g.periodic, g.collapsed, g.Nx, g.Ny, i, j, s)
 facefan(g::OceananigansLatLonGrid, f, a, b) = lattice_fan(g, g.collapsed, f, a, b)
-GrI.maxneighbors(g::OceananigansLatLonGrid, ::GrI.Vertex) = any(g.collapsed) ? nothing : 8
-hasfaceaxes(::OceananigansLatLonGrid, f) = true
+GridInterface.maxneighbors(g::OceananigansLatLonGrid, ::GridInterface.Vertex) = any(g.collapsed) ? nothing : 8
+has_faceaxes(::OceananigansLatLonGrid, f) = true
 faceaxes(g::OceananigansLatLonGrid, f) = (view(g.xs, 1:g.Nx+1), view(g.ys, 1:g.Ny+1))
 facecoords(g::OceananigansLatLonGrid, f, p) = g.manifold isa GOCore.Spherical ? GO.GeographicFromUnitSphere()(p) :
     (Float64(GI.x(p)), Float64(GI.y(p)))
 faceperiod(g::OceananigansLatLonGrid, f) = g.manifold isa GOCore.Spherical ? (360.0, nothing) : (nothing, nothing)
-GrI.isglobal(g::OceananigansLatLonGrid) = g.manifold isa GOCore.Spherical && g.periodic[1] && g.collapsed[1] && g.collapsed[2]
+GridInterface.isglobal(g::OceananigansLatLonGrid) =
+    g.manifold isa GOCore.Spherical && g.periodic[1] && g.collapsed[1] && g.collapsed[2]
 # separable axes: a planar block's box is its end vertices
 function blockextent(g::OceananigansLatLonGrid{<:Any,<:Any,<:GOCore.Planar}, f, ir::UnitRange{Int}, jr::UnitRange{Int})
     return Extents.Extent(X=(Float64(g.xs[first(ir)]), Float64(g.xs[last(ir)+1])), Y=(Float64(g.ys[first(jr)]), Float64(g.ys[last(jr)+1])))
@@ -289,9 +290,11 @@ facesize(g::OceananigansCurvilinearGrid, f) = (g.Nx, g.Ny)
     return lattice_crossing((g.periodic_x, false), g.collapsed, g.Nx, g.Ny, i, j, s)
 end
 facefan(g::OceananigansCurvilinearGrid, f, a, b) = lattice_fan(g, g.collapsed, f, a, b)
-GrI.maxneighbors(g::OceananigansCurvilinearGrid, ::GrI.Vertex) = any(g.collapsed) ? nothing : 8
-GrI.isglobal(g::OceananigansCurvilinearGrid) = g.fold === :none && g.periodic_x && g.collapsed[1] && g.collapsed[2]
-GrI.tessellation(g::OceananigansCurvilinearGrid) = g.fold === :center ? GrI.Overlapping() : GrI.Tessellating()
+GridInterface.maxneighbors(g::OceananigansCurvilinearGrid, ::GridInterface.Vertex) = any(g.collapsed) ? nothing : 8
+GridInterface.isglobal(g::OceananigansCurvilinearGrid) =
+    g.fold === :none && g.periodic_x && g.collapsed[1] && g.collapsed[2]
+GridInterface.tessellation(g::OceananigansCurvilinearGrid) =
+    g.fold === :center ? GridInterface.Overlapping() : GridInterface.Tessellating()
 
 # --- the U-pivot fold row ---------------------------------------------------
 "Whether column `i` of the fold row is a primary (CR's halves) rather than a duplicate."
@@ -305,20 +308,22 @@ The cells of the field layout that are not duplicates: everything but the
 duplicated half of a U-pivot fold row (the whole grid otherwise).
 """
 function unique_cells(g::OceananigansCurvilinearGrid)
-    g.fold === :center || return GrI.subset(g, 1:GrI.ncells(g))
+    g.fold === :center || return GridInterface.subset(g, 1:GridInterface.ncells(g))
     Nq, Nh = g.Nx ÷ 4, g.Nx ÷ 2
     off = (g.Ny - 1) * g.Nx
-    return GrI.subset(g, GrI.RangeCat([1:off+Nq, off+Nh+1:off+Nh+Nq]))     # lazy: O(1), not O(ncells)
+    # lazy: O(1), not O(ncells)
+    return GridInterface.subset(g, GridInterface.RangeCat([1:off+Nq, off+Nh+1:off+Nh+Nq]))
 end
-unique_cells(g::AbstractStructuredGrid) = GrI.subset(g, 1:GrI.ncells(g))
+unique_cells(g::AbstractStructuredGrid) = GridInterface.subset(g, 1:GridInterface.ncells(g))
 
-function GrI.neighbors(g::OceananigansCurvilinearGrid, k::Integer; connectivity::GrI.Connectivity=GrI.Vertex())
+function GridInterface.neighbors(g::OceananigansCurvilinearGrid, k::Integer;
+    connectivity::GridInterface.Connectivity=GridInterface.Vertex())
     g.fold === :center || return _lattice_neighbors(g, Int(k), connectivity)
     return _fold_neighbors(g, Int(k), connectivity)
 end
 # GridInterface's default for a structured grid, which the method above shadows
 @inline _lattice_neighbors(g, k::Int, connectivity) =
-    invoke(GrI.neighbors, Tuple{AbstractStructuredGrid,Integer}, g, k; connectivity)
+    invoke(GridInterface.neighbors, Tuple{AbstractStructuredGrid,Integer}, g, k; connectivity)
 @inline _pushnew(v::SmallVector, x) = x in v ? v : push(v, x)
 # The structured answer with the fold row's duplicates mapped onto their
 # primaries, and the fold row itself by hand: physically, the north side of
@@ -341,7 +346,7 @@ function _fold_neighbors(g::OceananigansCurvilinearGrid, k::Int, connectivity)
     k0 = pos(i, Ny)
     p = Nx + 1 - i                     # the twin's column
     out = SmallVector{8,Int}()
-    cand = connectivity isa GrI.Edge ?
+    cand = connectivity isa GridInterface.Edge ?
         ((i, Ny - 1), (_primary(g, i + 1), Ny), (p, Ny - 1), (_primary(g, i - 1), Ny), (0, 0), (0, 0), (0, 0), (0, 0)) :
         ((i, Ny - 1), (i + 1, Ny - 1), (_primary(g, i + 1), Ny), (p - 1, Ny - 1),
          (p, Ny - 1), (p + 1, Ny - 1), (_primary(g, i - 1), Ny), (i - 1, Ny - 1))
@@ -365,11 +370,11 @@ function wet_cells(ibg::Oceananigans.ImmersedBoundaryGrid; k::Integer=size(ibg, 
     g = structured_grid(ibg.underlying_grid)
     ib = ibg.immersed_boundary
     keep = Int[]
-    for p in GrI.parentindices(unique_cells(g))
+    for p in GridInterface.parentindices(unique_cells(g))
         _, i, j = facecell(g, p)
         Oceananigans.ImmersedBoundaries.immersed_cell(i, j, k, ibg.underlying_grid, ib) || push!(keep, p)
     end
-    return GrI.subset(g, keep)
+    return GridInterface.subset(g, keep)
 end
 
 """
@@ -405,7 +410,7 @@ facesize(g::OceananigansCubedSphereGrid, f) = (g.Nx, g.Ny)
     return (f + 1, r % g.Nx + 1, r ÷ g.Nx + 1)
 end
 @inline facecross(g::OceananigansCubedSphereGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
-GrI.isglobal(::OceananigansCubedSphereGrid) = true
+GridInterface.isglobal(::OceananigansCubedSphereGrid) = true
 
 """
     structured_grid(grid) -> AbstractStructuredGrid
@@ -439,7 +444,7 @@ so a physical cell is counted once and the regridder keeps the layout's
 size. `finalize_regridding!` then mirrors each primary's value into its
 duplicate ([`mirror_fold_partners!`](@ref)).
 """
-struct FoldedLayoutGrid{G<:OceananigansCurvilinearGrid} <: GrI.AbstractGrid
+struct FoldedLayoutGrid{G<:OceananigansCurvilinearGrid} <: GridInterface.AbstractGrid
     grid::G
 end
 @inline function _isghost(g::FoldedLayoutGrid, k::Integer)
@@ -448,35 +453,37 @@ end
 end
 # the one vertex every ghost ring repeats (the fold row's first vertex, as CR's native tree did)
 _ghostpoint(g::FoldedLayoutGrid) = facevertex(g.grid, 1, 1, g.grid.Ny)
-GrI.ncells(g::FoldedLayoutGrid) = GrI.ncells(g.grid)
+GridInterface.ncells(g::FoldedLayoutGrid) = GridInterface.ncells(g.grid)
 GOCore.best_manifold(g::FoldedLayoutGrid) = GOCore.best_manifold(g.grid)
-GrI.cellshape(::FoldedLayoutGrid) = GrI.ConvexCells()
-GrI.tessellation(::FoldedLayoutGrid) = GrI.Tessellating()
-GrI.isglobal(g::FoldedLayoutGrid) = GrI.isglobal(g.grid)
-GrI.cell_geometry_is_expensive(g::FoldedLayoutGrid) = GrI.cell_geometry_is_expensive(g.grid)
-function GrI.cell_boundary(g::FoldedLayoutGrid, k::Integer)
-    _isghost(g, k) || return GrI.cell_boundary(g.grid, k)
+GridInterface.cellshape(::FoldedLayoutGrid) = GridInterface.ConvexCells()
+GridInterface.tessellation(::FoldedLayoutGrid) = GridInterface.Tessellating()
+GridInterface.isglobal(g::FoldedLayoutGrid) = GridInterface.isglobal(g.grid)
+GridInterface.has_expensive_cell_geometry(g::FoldedLayoutGrid) = GridInterface.has_expensive_cell_geometry(g.grid)
+function GridInterface.cell_boundary(g::FoldedLayoutGrid, k::Integer)
+    _isghost(g, k) || return GridInterface.cell_boundary(g.grid, k)
     p = _ghostpoint(g)
     # a degenerate three-corner ring at that one point (`Corners(c)` would drop every
     # side as degenerate and leave no ring at all)
     return Structured.Corners{typeof(p)}((p, p, p, p), (1, 2, 3, 0), 3)
 end
-GrI.cell_corners(g::FoldedLayoutGrid, k::Integer) = GrI.cell_boundary(g, k)
-GrI.cell_area(g::FoldedLayoutGrid, k::Integer) = _isghost(g, k) ? 0.0 : GrI.cell_area(g.grid, k)
-GrI.cell_extent(g::FoldedLayoutGrid, k::Integer) =
-    _isghost(g, k) ? GrI.SphericalCap(_ghostpoint(g), 0.0) : GrI.cell_extent(g.grid, k)
-GrI.cell_centroid(g::FoldedLayoutGrid, k::Integer) = _isghost(g, k) ? _ghostpoint(g) : GrI.cell_centroid(g.grid, k)
+GridInterface.cell_corners(g::FoldedLayoutGrid, k::Integer) = GridInterface.cell_boundary(g, k)
+GridInterface.cell_area(g::FoldedLayoutGrid, k::Integer) = _isghost(g, k) ? 0.0 : GridInterface.cell_area(g.grid, k)
+GridInterface.cell_extent(g::FoldedLayoutGrid, k::Integer) =
+    _isghost(g, k) ? GridInterface.SphericalCap(_ghostpoint(g), 0.0) : GridInterface.cell_extent(g.grid, k)
+GridInterface.cell_centroid(g::FoldedLayoutGrid, k::Integer) =
+    _isghost(g, k) ? _ghostpoint(g) : GridInterface.cell_centroid(g.grid, k)
 # a ghost contains nothing (the geometric fallback reads its one-point ring as enclosing every point)
-GrI.cell_contains(g::FoldedLayoutGrid, k::Integer, p) = !_isghost(g, k) && GrI.cell_contains(g.grid, k, p)
-for H in (GrI.Balanced, GrI.ForSweeps, GrI.ForQueries)
-    @eval GrI.leaf_capacity(g::FoldedLayoutGrid, hint::$H) = GrI.leaf_capacity(g.grid, hint)
+GridInterface.cell_contains(g::FoldedLayoutGrid, k::Integer, p) =
+    !_isghost(g, k) && GridInterface.cell_contains(g.grid, k, p)
+for H in (GridInterface.Balanced, GridInterface.ForSweeps, GridInterface.ForQueries)
+    @eval GridInterface.leaf_capacity(g::FoldedLayoutGrid, hint::$H) = GridInterface.leaf_capacity(g.grid, hint)
 end
 # the provider's quadtree, its leaves skipping the ghosts and emitting the layout's indices
-GrI.treeify(g::FoldedLayoutGrid, n::Integer) =
-    Structured.MaskedCursor{false}(GrI.treeify(g.grid, n), GrI.parentindices(unique_cells(g.grid)))
-GrI.location_is_analytic(::FoldedLayoutGrid) = false
-GrI.neighbors_are_analytic(::FoldedLayoutGrid) = true
-GrI.neighbors(g::FoldedLayoutGrid, k::Integer; kw...) = GrI.neighbors(g.grid, k; kw...)
+GridInterface.treeify(g::FoldedLayoutGrid, n::Integer) =
+    Structured.MaskedCursor{false}(GridInterface.treeify(g.grid, n), GridInterface.parentindices(unique_cells(g.grid)))
+GridInterface.has_analytic_location(::FoldedLayoutGrid) = false
+GridInterface.has_analytic_neighbors(::FoldedLayoutGrid) = true
+GridInterface.neighbors(g::FoldedLayoutGrid, k::Integer; kw...) = GridInterface.neighbors(g.grid, k; kw...)
 Base.show(io::IO, g::FoldedLayoutGrid) = print(io, "FoldedLayoutGrid(", g.grid.Nx, "×", g.grid.Ny, " U-pivot layout)")
 
 """
