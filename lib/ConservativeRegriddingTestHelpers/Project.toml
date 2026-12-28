@@ -25,7 +25,7 @@ TestHelpersRingGridsExt = "RingGrids"
 
 [sources]
 ConservativeRegridding = {path = "../.."}
-GridInterface = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "gridinterface"}
+GridInterface = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "main"}
 GeometryOps = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main"}
 GeometryOpsCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "GeometryOpsCore"}
 SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "SpatialTreeInterface"}

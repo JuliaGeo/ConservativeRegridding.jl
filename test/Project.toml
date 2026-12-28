@@ -35,8 +35,8 @@ XESMF = "0.2"
 [sources]
 ConservativeRegridding = {path = ".."}
 ConservativeRegriddingTestHelpers = {path = "../lib/ConservativeRegriddingTestHelpers"}
-GridInterface = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "gridinterface"}
-GridInterfaceConformance = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "gridinterface", subdir = "lib/GridInterfaceConformance"}
+GridInterface = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "main"}
+GridInterfaceConformance = {url = "https://github.com/JuliaGeo/GridInterface.jl.git", rev = "main", subdir = "lib/GridInterfaceConformance"}
 GeometryOps = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main"}
 GeometryOpsCore = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "GeometryOpsCore"}
 SpatialTreeInterface = {url = "https://github.com/JuliaGeo/GeometryOps.jl.git", rev = "main", subdir = "SpatialTreeInterface"}
