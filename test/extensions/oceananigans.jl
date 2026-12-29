@@ -30,6 +30,24 @@ const OceananigansExt = Base.get_extension(ConservativeRegridding, :Conservative
     @test Trees.getcell(padded, 14) === padding_polygon
 end
 
+@testset "A regridder as long as a field's parent array reads and writes its halos" begin
+    grid  = LatitudeLongitudeGrid(size=(8, 4, 1), longitude=(0, 360), latitude=(-60, 60), z=(0, 1))
+    field = CenterField(grid)
+    M     = length(parent(field))
+
+    # The identity between a vector and the field's parent array, halos included
+    identity  = ConservativeRegridding.SparseArrays.sparse(1:M, 1:M, ones(M))
+    regridder = ConservativeRegridding.Regridder(identity, ones(M), ones(M), zeros(M), zeros(M))
+
+    source = collect(1.0:M)
+    ConservativeRegridding.regrid!(field, regridder, source)
+    @test vec(parent(field)) == source
+
+    destination = zeros(M)
+    ConservativeRegridding.regrid!(destination, regridder, field)
+    @test destination == source
+end
+
 @testset "ConservativeRegridding extension works with Oceananigans" begin
     @info "Testing ConservativeRegridding extension..."
 
