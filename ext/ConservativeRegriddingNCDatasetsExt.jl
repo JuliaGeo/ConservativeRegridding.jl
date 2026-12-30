@@ -10,7 +10,7 @@ module ConservativeRegriddingNCDatasetsExt
 using ConservativeRegridding
 using ConservativeRegridding: Regridder
 using NCDatasets
-using SparseArrays: findnz
+using SparseArrays: findnz, sparse
 
 function ConservativeRegridding.save_esmf_weights(
         path::AbstractString, r::Regridder;
@@ -22,7 +22,7 @@ function ConservativeRegridding.save_esmf_weights(
     )
     # Materialize to CPU arrays: NCDatasets expects host memory, and A /
     # src_areas / dst_areas may live on a GPU. `Array(::Array)` is a no-op.
-    A         = r.intersections
+    A         = sparse(r.intersections)
     src_areas = Float64.(Array(r.src_areas))
     dst_areas = Float64.(Array(r.dst_areas))
 
