@@ -206,8 +206,16 @@ const CenterFoldedGrid = Oceananigans.Grids.ZRegOrthogonalSphericalShellGrid{<: 
 ConservativeRegridding.extract_source_arraylike(::Oceananigans.AbstractField, regridder; kwargs...) = regridder.src_temp
 ConservativeRegridding.extract_dest_arraylike(::Oceananigans.AbstractField, regridder;   kwargs...) = regridder.dst_temp
 
+# A regridder as long as a field's parent array reads and writes its halos too; any other reads and writes its interior.
+covers_halos(field::Field, arraylike) = length(arraylike) == length(parent(field))
+covers_halos(field, arraylike)        = false
+
 function ConservativeRegridding.initialize_regridding!(regridder, field::Oceananigans.AbstractField, src_arraylike::AbstractVector; kwargs...)
-    copyto!(src_arraylike, vec(interior(field)))
+    if covers_halos(field, src_arraylike)
+        copyto!(src_arraylike, vec(parent(field)))
+    else
+        copyto!(src_arraylike, vec(interior(field)))
+    end
     return regridder
 end
 
@@ -215,8 +223,12 @@ function ConservativeRegridding.finalize_regridding!(field::Oceananigans.Abstrac
     if normalize
         dst_arraylike ./= regridder.dst_areas
     end
-    mirror_fold_partners!(dst_arraylike, field.grid)
-    copyto!(vec(interior(field)), dst_arraylike)
+    if covers_halos(field, dst_arraylike)
+        copyto!(vec(parent(field)), dst_arraylike)
+    else
+        mirror_fold_partners!(dst_arraylike, field.grid)
+        copyto!(vec(interior(field)), dst_arraylike)
+    end
     return field
 end
 
