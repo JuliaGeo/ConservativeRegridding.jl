@@ -1,6 +1,8 @@
 import GeometryOps as GO
 import GeometryOpsCore as GOCore
 import GeoInterface as GI
+using GridInterface: cellshape, CellShape, GeneralCells, has_expensive_cell_geometry, GridAndGeometry
+using GridInterface.Structured: is_structured_quadrilateral_grid, GridAndFaceMatrices
 
 const DEFAULT_MANIFOLD = GeometryOps.Planar()
 const DEFAULT_FLOATTYPE = Float64
@@ -60,23 +62,45 @@ function LinearAlgebra.normalize!(regridder::Regridder)
 end
 
 """
-    Regridder(dst, src; normalize = false, intersection_operator, threaded = true, kwargs...)
+    Regridder(dst, src; normalize = false, intersection_operator, threaded = true,
+              autowrap = true, kwargs...)
     Regridder(manifold, dst, src; kwargs...)
 
-The conservative regridder from `src` to `dst`: the sparse matrix of the
-intersection areas of every overlapping cell pair and the cell areas of both
-grids. `dst` and `src` are anything [`asgrid`](@ref) accepts: GridInterface
-grids, the native grids and fields of the package extensions, or bare corner
-matrices, axis pairs and polygon vectors. The engine calls
-`treeify(grid; leaf_capacity = ForSweeps())` on both grids, reads the cells
-through `cell_geometry` (the areas are those polygons' areas), and chooses the
-clipper from `cellshape` ([`DefaultIntersectionOperator`](@ref)`(manifold,
-src, dst)`, unless `intersection_operator` is given).
+Build the conservative regridder from `src` to `dst`.  It holds the sparse matrix of
+the intersection areas of every overlapping pair of cells, and the cell areas of both
+grids.
 
-The two-argument form computes on the grids' own manifold, which must be the
-same on both sides; the three-argument form computes on `manifold` (areas
-included), for grids of different radii. The remaining keywords
-(`npartitions`, `progress`, `cache`) go to [`intersection_areas`](@ref).
+`dst` and `src` are each one of:
+
+- a GridInterface grid;
+- an object with a `GridInterface.gridify` method, such as the native grids and
+  fields of the package extensions;
+- a bare array: a matrix of corner points, a matrix or vector of polygons, or an
+  `(x, y)` pair of axis vectors.
+
+The two-argument method computes on the grids' own manifold, which must be the same
+for both.  The three-argument method computes everything on `manifold`, including the
+areas.  Use it for grids of different radii.
+
+Keywords:
+
+- `intersection_operator`: the operator that measures each pair of cells.  The default
+  is a [`DefaultIntersectionOperator`](@ref) running the algorithm that
+  [`intersection_algorithm`](@ref)`(manifold, src, dst)` returns.
+- `normalize`: divide the matrix and the areas by the largest matrix entry.
+- `threaded`: search and assemble on several tasks.
+- `autowrap`: experimental.  When `true`, a grid whose
+  `GridInterface.has_expensive_cell_geometry` is `true` is wrapped so that each cell
+  is computed once.  A structured quadrilateral grid is wrapped in
+  `GridInterface.Structured.GridAndFaceMatrices`, which stores its vertices.  Any grid
+  that is still expensive is wrapped in `GridInterface.GridAndGeometry`, which stores
+  its polygons.  That costs memory in proportion to the number of cells and does not
+  change the result.  Pass `false` to read every polygon from the grid each time.
+- `npartitions`, `progress`, `cache`: passed to [`intersection_areas`](@ref).
+
+The regridder builds the tree of each grid with
+`treeify(grid; leaf_capacity = ForSweeps())` and reads the cells with `cell_geometry`.
+The cell areas are the areas of those polygons.
 """
 function Regridder(dst, src; kwargs...)
     dst_manifold = input_manifold(dst)
@@ -97,16 +121,25 @@ function Regridder(
         normalize = false,
         intersection_operator = nothing,
         threaded = True(),
+        autowrap::Bool = true,
         kwargs...
     ) where {M <: Manifold}
-    # "Normalize" the destination and source inputs into grids, and tree them.
-    dst = asgrid(manifold, dst)
-    src = asgrid(manifold, src)
+    # Turn the destination and source inputs into grids.
+    dst_grid = input_grid(manifold, dst)
+    src_grid = input_grid(manifold, src)
+
+    # The grids choose the clipping algorithm here, and nowhere else.
+    op = if intersection_operator === nothing
+        DefaultIntersectionOperator(intersection_algorithm(manifold, src_grid, dst_grid))
+    else
+        intersection_operator
+    end
+
+    # Every cell is read once per candidate pair and once more for its area.
+    dst = autowrap ? with_stored_geometry(dst_grid) : dst_grid
+    src = autowrap ? with_stored_geometry(src_grid) : src_grid
     dst_tree = treeify(dst; leaf_capacity = ForSweeps())
     src_tree = treeify(src; leaf_capacity = ForSweeps())
-
-    # The clipper follows the cell shapes of both grids unless an operator is given.
-    op = intersection_operator === nothing ? DefaultIntersectionOperator(manifold, src, dst) : intersection_operator
 
     _threaded = booltype(threaded)
 
@@ -138,19 +171,62 @@ function Regridder(
     return regridder
 end
 
+# `grid` wrapped so that reading a polygon is cheap, or `grid` itself when it already is.
+# A structured quadrilateral grid gets its vertices stored.  A grid that is still
+# expensive after that gets its polygons stored.
+function with_stored_geometry(grid)
+    if has_expensive_cell_geometry(grid) && is_structured_quadrilateral_grid(grid)
+        grid = GridAndFaceMatrices(grid)
+    end
+    return has_expensive_cell_geometry(grid) ? GridAndGeometry(grid) : grid
+end
+
+"""
+    intersection_algorithm(manifold, src, dst) -> GeometryOps algorithm
+
+Return the GeometryOps clipping algorithm [`Regridder`](@ref) uses to intersect the
+cells of the grids `src` and `dst` on `manifold`.  `Regridder` calls this once, when
+it is constructed without an `intersection_operator`.
+
+The choice is:
+
+- on `Planar`: `GeometryOps.FosterHormannClipping(Planar())`;
+- on `Spherical`: `GeometryOps.ConvexConvexSutherlandHodgman(manifold)`;
+- on `Spherical`, when `GridInterface.cellshape` of either grid is `GeneralCells`:
+  `GeometryOps.OverlayNG(manifold)`.
+
+`OverlayNG` handles cells that are not convex, cells with holes and cells that share
+an edge.  It is several hundred times slower per pair of cells than the convex
+algorithm.  Grids with `SimpleCells` get the convex algorithm on the sphere, like
+grids with `ConvexCells`.
+
+This is the extension point for the choice of algorithm.  A package can add a method
+for its own grid types, for example
+`intersection_algorithm(manifold::Spherical, src::MyGrid, dst::MyGrid)`.
+"""
+intersection_algorithm(manifold, src, dst) =
+    _intersection_algorithm(manifold, cellshape(src), cellshape(dst))
+
+_intersection_algorithm(::Planar, ::CellShape, ::CellShape) = GO.FosterHormannClipping(Planar())
+_intersection_algorithm(m::Spherical, ::CellShape, ::CellShape) = GO.ConvexConvexSutherlandHodgman(m)
+_intersection_algorithm(m::Spherical, ::GeneralCells, ::CellShape) = GO.OverlayNG(m)
+_intersection_algorithm(m::Spherical, ::CellShape, ::GeneralCells) = GO.OverlayNG(m)
+_intersection_algorithm(m::Spherical, ::GeneralCells, ::GeneralCells) = GO.OverlayNG(m)
+
 """
     areas(manifold, grid) -> Vector{Float64}
     areas(grid)
 
-The areas of the cells of `grid` (anything [`asgrid`](@ref) accepts), in
-index order, measured on `manifold`: the `GeometryOps.area` of
-`cell_geometry(grid, i)`, the polygon the engine clips, so a regridder's
-weights sum to exactly these (a grid's own `cell_area` may be analytic, as
-a HEALPix pixel's, and differ from its polygon's area; a cell of no geometry,
-as a layout ghost, has none).
+The areas of the cells of `grid`, in index order, measured on `manifold`.
+`grid` is anything [`Regridder`](@ref) accepts.
+
+Each area is the `GeometryOps.area` of `cell_geometry(grid, i)`, the polygon the
+engine clips, so the weights of a regridder sum to exactly these areas.  The
+grid's own `cell_area` can differ, because it may be analytic, as a HEALPix
+pixel's is.  A degenerate cell, such as a layout ghost, has area zero.
 """
 function areas(manifold::GOCore.Manifold, item)
-    grid = asgrid(manifold, item)
+    grid = input_grid(manifold, item)
     return Float64[Float64(GO.area(manifold, cell_geometry(grid, i))) for i in 1:ncells(grid)]
 end
 areas(item) = areas(input_manifold(item), item)

@@ -5,7 +5,7 @@ RingGrids grids as GridInterface grids, over the closed forms of this extension
 (the same vertex arithmetic as the native trees, so the weights agree bit for
 bit). Indices are ring (data) order throughout.
 
-- `FullRingGrid`: one lattice face (lon × lat, south to north) with axis hooks.
+- `FullRingGrid`: one lattice face (lon × lat, south to north) with stored corners and axis hooks.
 - `HEALPixRingGrid`: the 12 base faces (`healpix.jl`'s forms).
 - `OctaHEALPixRingGrid`: the 4 octahedral quadrants (`octahealpix.jl`'s forms).
 - `ReducedRingGrid`: any other (reduced) grid as stored polygons.
@@ -15,20 +15,28 @@ bit). Indices are ring (data) order throughout.
 """
     FullRingGrid(grid::RingGrids.AbstractFullGrid)
 
-One lattice face on `Spherical()`: lattice `i` runs east along a ring and `j`
-south to north, so index `i + (nlat - j) nlon` is the ring-order data
-index (`facecolumnmajor` is `false`). Vertices are the native tree's: cell
-centres at `get_lond`/`get_latd`, longitude edges a half cell west of the
-centres, latitude edges at the midpoints of neighbouring rings and pinned to
-±90° at the poles (O(nlon + nlat) stored). Longitude is periodic, both pole
-rows collapse; point location is the axis floor.
+A full RingGrids grid as one lattice face on `Spherical()`.
+
+- Lattice `i` runs east along a ring.  Lattice `j` runs from south to north.
+- The index of cell `(i, j)` is `i + (nlat - j) * nlon`.  This is the ring-order
+  data index, so `facecolumnmajor` is `false`.
+- Cell centres are at `get_lond` and `get_latd`.
+- Longitude edges lie half a cell west of the centres.
+- Latitude edges lie midway between neighbouring rings.  The first and last are
+  pinned to the poles.
+- Longitude is periodic.  Both pole rows collapse to a point.
+
+The grid stores its `(nlon+1) × (nlat+1)` corner points on the unit sphere.  It
+also stores the edge coordinates in degrees, which locate a point by an axis search.
 """
-struct FullRingGrid <: AbstractStructuredGrid
+struct FullRingGrid
     nlon::Int
     nlat::Int
     lon_edges::Vector{Float64}       # nlon + 1, ascending
     lat_edges::Vector{Float64}       # nlat + 1, north to south, pole-pinned
+    corners::Matrix{UnitSphericalPoint{Float64}}    # corners[a, b]: vertex (a, b), b south to north
 end
+@structured_quadrilateral FullRingGrid except = (maxneighbors(g, ::Vertex),)
 function FullRingGrid(grid::RingGrids.AbstractFullGrid)
     latd = RingGrids.get_latd(grid); lond = RingGrids.get_lond(grid)
     nlat = length(latd); nlon = length(lond)
@@ -39,12 +47,13 @@ function FullRingGrid(grid::RingGrids.AbstractFullGrid)
     end
     Δlon = 360 / nlon
     lon_edges = [lond[1] - Δlon / 2 + (i - 1) * Δlon for i in 1:nlon+1]
-    return FullRingGrid(nlon, nlat, lon_edges, lat_edges)
+    corners = [GO.UnitSphereFromGeographic()((lon_edges[a], lat_edges[nlat+2-b])) for a in 1:nlon+1, b in 1:nlat+1]
+    return FullRingGrid(nlon, nlat, lon_edges, lat_edges, corners)
 end
 best_manifold(::FullRingGrid) = Spherical()
 nfaces(::FullRingGrid) = 1
 facesize(g::FullRingGrid, f) = (g.nlon, g.nlat)
-@inline facevertex(g::FullRingGrid, f, a, b) = @inbounds GO.UnitSphereFromGeographic()((g.lon_edges[a], g.lat_edges[g.nlat+2-b]))
+Base.@propagate_inbounds facevertex(g::FullRingGrid, f, a, b) = g.corners[a, b]
 @inline faceindex(g::FullRingGrid, f, i, j) = i + (g.nlat - j) * g.nlon
 @inline facecell(g::FullRingGrid, k) = (ring = (k - 1) ÷ g.nlon + 1; (1, (k - 1) % g.nlon + 1, g.nlat + 1 - ring))
 @inline facecross(g::FullRingGrid, f, i, j, s) = lattice_crossing((true, false), (true, true), g.nlon, g.nlat, i, j, s)
@@ -68,10 +77,11 @@ ring is `_hp_pixel_polygon`'s corner order, (x+1, y+1), (x, y+1), (x, y),
 `((nside+1-a)/nside, (nside+1-b)/nside)`. Pixel edges are not geodesics
 (`CurvedEdges`); the face seams come from the corner vertices.
 """
-struct HEALPixRingGrid <: AbstractStructuredGrid
+struct HEALPixRingGrid
     nside::Int
     seams::FaceSeams
 end
+@structured_quadrilateral HEALPixRingGrid except = (cellshape,)
 function HEALPixRingGrid(nside::Integer)
     g = HEALPixRingGrid(Int(nside), FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
     return HEALPixRingGrid(Int(nside), FaceSeams(g))
@@ -88,6 +98,8 @@ facecolumnmajor(::HEALPixRingGrid, f) = false
 GridInterface.isglobal(::HEALPixRingGrid) = true
 GridInterface.edgekind(::HEALPixRingGrid) = GridInterface.CurvedEdges()
 GridInterface.cellshape(::HEALPixRingGrid) = GridInterface.SimpleCells()
+# Every read computes the four corners from the closed form.
+GridInterface.has_expensive_cell_geometry(::HEALPixRingGrid) = true
 
 # --- OctaHEALPix: 4 quadrant faces ----------------------------------------------------
 """
@@ -103,10 +115,11 @@ tree's corner order E, N, W, S: lattice cell `(i, j)` is matrix cell
 vertices (`_octa_vertex_lonlat`, the same points to rounding) drive extents
 and seams.
 """
-struct OctaHEALPixRingGrid <: AbstractStructuredGrid
+struct OctaHEALPixRingGrid
     nside::Int
     seams::FaceSeams
 end
+@structured_quadrilateral OctaHEALPixRingGrid except = (cellshape, cell_boundary, cell_corners)
 function OctaHEALPixRingGrid(nside::Integer)
     g = OctaHEALPixRingGrid(Int(nside), FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
     return OctaHEALPixRingGrid(Int(nside), FaceSeams(g))
@@ -138,6 +151,8 @@ function _octa_ring(g::OctaHEALPixRingGrid, k::Integer)
 end
 GridInterface.cell_boundary(g::OctaHEALPixRingGrid, k::Integer) = _octa_ring(g, k)
 GridInterface.cell_corners(g::OctaHEALPixRingGrid, k::Integer) = _octa_ring(g, k)
+# Every read computes the four corners from the closed form.
+GridInterface.has_expensive_cell_geometry(::OctaHEALPixRingGrid) = true
 
 # --- reduced grids: stored polygons ---------------------------------------------------
 """
@@ -149,9 +164,10 @@ so the E, N, W, S corners of every cell are kept (4 points per cell, as the
 native fallback tree keeps its polygons), in ring order. The tree is the
 generic R-tree.
 """
-struct ReducedRingGrid <: GridInterface.AbstractGrid
+struct ReducedRingGrid
     rings::Vector{SVector{4,UnitSphericalPoint{Float64}}}     # E, N, W, S (CCW)
 end
+GridInterface.isgrid(::ReducedRingGrid) = true
 function ReducedRingGrid(grid::RingGrids.AbstractGrid)
     E, S, W, N = RingGrids.get_vertices(typeof(grid), grid.nlat_half)
     f = GO.UnitSphereFromGeographic()
@@ -165,15 +181,3 @@ GridInterface.cellshape(::ReducedRingGrid) = GridInterface.SimpleCells()
 GridInterface.cell_boundary(g::ReducedRingGrid, k::Integer) = g.rings[k]
 GridInterface.isglobal(::ReducedRingGrid) = true
 GridInterface.has_expensive_cell_geometry(::ReducedRingGrid) = false
-
-"""
-    ringgrid(grid::RingGrids.AbstractGrid) -> GridInterface grid
-
-The provider for a RingGrids grid or field: [`FullRingGrid`](@ref),
-[`HEALPixRingGrid`](@ref), [`OctaHEALPixRingGrid`](@ref) or [`ReducedRingGrid`](@ref).
-"""
-ringgrid(grid::RingGrids.AbstractFullGrid) = FullRingGrid(grid)
-ringgrid(grid::RingGrids.HEALPixGrid) = HEALPixRingGrid(grid)
-ringgrid(grid::RingGrids.OctaHEALPixGrid) = OctaHEALPixRingGrid(grid)
-ringgrid(grid::RingGrids.AbstractGrid) = ReducedRingGrid(grid)
-ringgrid(field::RingGrids.AbstractField) = ringgrid(field.grid)

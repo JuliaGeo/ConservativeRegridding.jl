@@ -127,6 +127,8 @@ GOCore.best_manifold(grid::Oceananigans.RectilinearGrid) = GO.Planar()
 GOCore.best_manifold(grid::Oceananigans.LatitudeLongitudeGrid) = GO.Spherical(; radius = grid.radius)
 GOCore.best_manifold(grid::Oceananigans.OrthogonalSphericalShellGrid) = GO.Spherical(; radius = grid.radius)
 GOCore.best_manifold(grid::Oceananigans.ImmersedBoundaryGrid) = GOCore.best_manifold(grid.underlying_grid)
+GOCore.best_manifold(grid::Oceananigans.MultiRegion.MultiRegionGrid) =
+    GOCore.best_manifold(Oceananigans.MultiRegion.getregion(grid, 1))
 
 GOCore.best_manifold(field::Oceananigans.Field) = GOCore.best_manifold(field.grid)
 
@@ -149,8 +151,8 @@ Oceananigans.set!(field::Oceananigans.Field, f::ExampleFieldFunction) = Oceanani
 ##### xᶠᵃᵃ/yᵃᶠᵃ (rectilinear) and λᶠᶠᵃ/φᶠᶠᵃ (curvilinear, tripolar, cubed-sphere
 ##### panels), read in place: no vertex matrix is built. Indices are the
 ##### field layout `i + (j - 1) Nx` (panel-major on the cubed sphere).
-##### `asgrid` (what `Regridder` regrids) returns them; a U-pivot tripolar
-##### grid's field layout goes through `FoldedLayoutGrid` below.
+##### `GridInterface.gridify` returns them; a U-pivot tripolar grid's field
+##### layout goes through `FoldedLayoutGrid` below.
 #####
 
 const _USFG = GO.UnitSphereFromGeographic()
@@ -176,7 +178,7 @@ fan). A planar rectilinear grid declares no seams: a periodic topology does
 not make its first and last vertex columns the same points. `isglobal` when
 spherical, periodic and reaching both poles.
 """
-struct OceananigansLatLonGrid{X,Y,M} <: AbstractStructuredGrid
+struct OceananigansLatLonGrid{X,Y,M}
     xs::X
     ys::Y
     manifold::M
@@ -190,6 +192,7 @@ struct OceananigansLatLonGrid{X,Y,M} <: AbstractStructuredGrid
     xsc::Vector{NTuple{2,Float64}}
     ysc::Vector{NTuple{2,Float64}}
 end
+@structured_quadrilateral OceananigansLatLonGrid except = (maxneighbors(g, ::Vertex),)
 function OceananigansLatLonGrid(grid::Oceananigans.LatitudeLongitudeGrid)
     Nx, Ny, _ = size(grid)
     TX, _, _ = Oceananigans.Grids.topology(grid)
@@ -253,9 +256,9 @@ y topology:
   its primary (CR's halves: `1:Nx÷4` and `Nx÷2+1:Nx÷2+Nx÷4`); [`unique_cells`](@ref)
   is the `Subset` of primaries, which tessellates, and
   [`FoldedLayoutGrid`](@ref) the full layout with the duplicates as ghosts,
-  which is what `Regridder` regrids (`asgrid`).
+  which is what `Regridder` regrids (`GridInterface.gridify`).
 """
-struct OceananigansCurvilinearGrid{A,M} <: AbstractStructuredGrid
+struct OceananigansCurvilinearGrid{A,M}
     λ::A
     φ::A
     manifold::M
@@ -265,6 +268,7 @@ struct OceananigansCurvilinearGrid{A,M} <: AbstractStructuredGrid
     fold::Symbol            # :none, :face (FaceFolded), :center (CenterFolded)
     collapsed::NTuple{2,Bool}
 end
+@structured_quadrilateral OceananigansCurvilinearGrid except = (maxneighbors(g, ::Vertex), neighbors)
 function OceananigansCurvilinearGrid(grid::Oceananigans.OrthogonalSphericalShellGrid)
     Nx, Ny, _ = size(grid)
     TX, TY, _ = Oceananigans.Grids.topology(grid)
@@ -291,6 +295,8 @@ facesize(g::OceananigansCurvilinearGrid, f) = (g.Nx, g.Ny)
 end
 facefan(g::OceananigansCurvilinearGrid, f, a, b) = lattice_fan(g, g.collapsed, f, a, b)
 GridInterface.maxneighbors(g::OceananigansCurvilinearGrid, ::GridInterface.Vertex) = any(g.collapsed) ? nothing : 8
+# Every read converts four stored longitude and latitude pairs to unit vectors.
+GridInterface.has_expensive_cell_geometry(::OceananigansCurvilinearGrid) = true
 GridInterface.isglobal(g::OceananigansCurvilinearGrid) =
     g.fold === :none && g.periodic_x && g.collapsed[1] && g.collapsed[2]
 GridInterface.tessellation(g::OceananigansCurvilinearGrid) =
@@ -314,16 +320,13 @@ function unique_cells(g::OceananigansCurvilinearGrid)
     # lazy: O(1), not O(ncells)
     return GridInterface.subset(g, GridInterface.RangeCat([1:off+Nq, off+Nh+1:off+Nh+Nq]))
 end
-unique_cells(g::AbstractStructuredGrid) = GridInterface.subset(g, 1:GridInterface.ncells(g))
+unique_cells(g) = GridInterface.subset(g, 1:GridInterface.ncells(g))
 
 function GridInterface.neighbors(g::OceananigansCurvilinearGrid, k::Integer;
     connectivity::GridInterface.Connectivity=GridInterface.Vertex())
-    g.fold === :center || return _lattice_neighbors(g, Int(k), connectivity)
+    g.fold === :center || return structured_neighbors(g, Int(k), connectivity)
     return _fold_neighbors(g, Int(k), connectivity)
 end
-# GridInterface's default for a structured grid, which the method above shadows
-@inline _lattice_neighbors(g, k::Int, connectivity) =
-    invoke(GridInterface.neighbors, Tuple{AbstractStructuredGrid,Integer}, g, k; connectivity)
 @inline _pushnew(v::SmallVector, x) = x in v ? v : push(v, x)
 # The structured answer with the fold row's duplicates mapped onto their
 # primaries, and the fold row itself by hand: physically, the north side of
@@ -333,7 +336,7 @@ function _fold_neighbors(g::OceananigansCurvilinearGrid, k::Int, connectivity)
     _, i, j = facecell(g, k)
     pos(ii, jj) = mod1(ii, Nx) + (jj - 1) * Nx
     if j < Ny
-        nb = _lattice_neighbors(g, k, connectivity)
+        nb = structured_neighbors(g, k, connectivity)
         out = SmallVector{8,Int}()
         for q in nb
             _, qi, qj = facecell(g, q)
@@ -385,7 +388,7 @@ Six lattice faces, one per panel, over each panel's own `λᶠᶠᵃ`/`φᶠᶠ�
 The twelve panel seams are found from the panels' corner vertices
 ([`FaceSeams`](@ref GridInterface.Structured.FaceSeams)) once at construction.
 """
-struct OceananigansCubedSphereGrid{A,M} <: AbstractStructuredGrid
+struct OceananigansCubedSphereGrid{A,M}
     λ::NTuple{6,A}
     φ::NTuple{6,A}
     manifold::M
@@ -393,6 +396,7 @@ struct OceananigansCubedSphereGrid{A,M} <: AbstractStructuredGrid
     Ny::Int
     seams::FaceSeams
 end
+@structured_quadrilateral OceananigansCubedSphereGrid
 function OceananigansCubedSphereGrid(grid::Oceananigans.MultiRegion.MultiRegionGrid)
     ps = ntuple(k -> Oceananigans.MultiRegion.getregion(grid, k), 6)
     Nx, Ny, _ = size(ps[1])
@@ -411,9 +415,11 @@ facesize(g::OceananigansCubedSphereGrid, f) = (g.Nx, g.Ny)
 end
 @inline facecross(g::OceananigansCubedSphereGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 GridInterface.isglobal(::OceananigansCubedSphereGrid) = true
+# Every read converts four stored longitude and latitude pairs to unit vectors.
+GridInterface.has_expensive_cell_geometry(::OceananigansCubedSphereGrid) = true
 
 """
-    structured_grid(grid) -> AbstractStructuredGrid
+    structured_grid(grid) -> structured grid
 
 The provider for a native Oceananigans grid, with every cell of its field
 layout: [`OceananigansLatLonGrid`](@ref), [`OceananigansCurvilinearGrid`](@ref)
@@ -444,9 +450,10 @@ so a physical cell is counted once and the regridder keeps the layout's
 size. `finalize_regridding!` then mirrors each primary's value into its
 duplicate ([`mirror_fold_partners!`](@ref)).
 """
-struct FoldedLayoutGrid{G<:OceananigansCurvilinearGrid} <: GridInterface.AbstractGrid
+struct FoldedLayoutGrid{G<:OceananigansCurvilinearGrid}
     grid::G
 end
+GridInterface.isgrid(::FoldedLayoutGrid) = true
 @inline function _isghost(g::FoldedLayoutGrid, k::Integer)
     _, i, j = facecell(g.grid, Int(k))
     return j == g.grid.Ny && !_isprimary(g.grid, i)
@@ -486,22 +493,25 @@ GridInterface.has_analytic_neighbors(::FoldedLayoutGrid) = true
 GridInterface.neighbors(g::FoldedLayoutGrid, k::Integer; kw...) = GridInterface.neighbors(g.grid, k; kw...)
 Base.show(io::IO, g::FoldedLayoutGrid) = print(io, "FoldedLayoutGrid(", g.grid.Nx, "×", g.grid.Ny, " U-pivot layout)")
 
+# These methods are on types and a function that ConservativeRegridding does not
+# own. They move to Oceananigans with the providers once GridInterface is released.
 """
-    ConservativeRegridding.asgrid(grid::Oceananigans.Grids.AbstractGrid)
-    ConservativeRegridding.asgrid(field::Oceananigans.AbstractField)
+    GridInterface.gridify(grid::Oceananigans.Grids.AbstractGrid)
+    GridInterface.gridify(field::Oceananigans.AbstractField)
 
-The grid `Regridder` regrids for an Oceananigans grid or field: the
-provider of its field layout ([`structured_grid`](@ref)), a U-pivot tripolar
-grid as its [`FoldedLayoutGrid`](@ref). An immersed-boundary grid answers its
-underlying grid's (every cell of the layout, land included, as the field's
-data does).
+The GridInterface grid of an Oceananigans grid or field.
+
+- It is the provider of the field layout ([`structured_grid`](@ref)).
+- A U-pivot tripolar grid gives its [`FoldedLayoutGrid`](@ref).
+- An immersed-boundary grid gives the grid of its underlying grid. That is every
+  cell of the layout, land included, as in the field's data.
 """
-function ConservativeRegridding.asgrid(grid::Oceananigans.Grids.AbstractGrid)
+function GridInterface.gridify(grid::Oceananigans.Grids.AbstractGrid)
     g = structured_grid(grid)
     return g isa OceananigansCurvilinearGrid && g.fold === :center ? FoldedLayoutGrid(g) : g
 end
-ConservativeRegridding.asgrid(grid::Oceananigans.MultiRegion.MultiRegionGrid) = structured_grid(grid)
-ConservativeRegridding.asgrid(field::Oceananigans.AbstractField) = ConservativeRegridding.asgrid(field.grid)
+GridInterface.gridify(grid::Oceananigans.MultiRegion.MultiRegionGrid) = structured_grid(grid)
+GridInterface.gridify(field::Oceananigans.AbstractField) = GridInterface.gridify(field.grid)
 
 # Extend the `RegriddedOperation` type designed for ConservativeRegridding.
 function AbstractOperations.RegriddedOperation(source::AbstractField{LX, LY, LZ}, destination_grid) where {LX, LY, LZ}

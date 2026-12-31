@@ -13,7 +13,7 @@ import SparseArrays
 using LinearAlgebra: cross, dot, norm
 
 import ConservativeRegridding
-using ConservativeRegridding: TriangleQuadrature, asgrid
+using ConservativeRegridding: TriangleQuadrature, input_grid
 
 import GridInterface
 import GeometryOpsCore as GOC
@@ -90,9 +90,10 @@ recomputes only the reverse order. Skips non-finite and zero-area (ghost) cells.
 """
 function test_order_symmetry(regridder, src_field, dst_field;
                              rtol = sqrt(eps(Float64)), manifold = GO.Spherical())
-    src_grid = asgrid(manifold, src_field)
-    dst_grid = asgrid(manifold, dst_field)
-    op = ConservativeRegridding.DefaultIntersectionOperator(manifold, src_grid, dst_grid)
+    src_grid = input_grid(manifold, src_field)
+    dst_grid = input_grid(manifold, dst_field)
+    op = ConservativeRegridding.DefaultIntersectionOperator(
+        ConservativeRegridding.intersection_algorithm(manifold, src_grid, dst_grid))
     A = regridder.intersections  # rows = dst, cols = src; nonzeros are area(src ∩ dst)
     rows = SparseArrays.rowvals(A)
     vals = SparseArrays.nonzeros(A)
@@ -160,7 +161,7 @@ independent: numerator and normalizer share `integrator`). Zero-solid-angle cell
 (folded-grid ghosts) yield 0 instead of `0/0 = NaN`.
 """
 function set_field_values!(field, values, fun; integrator = SphericalPolygonIntegrator(; degree = 8))
-    grid = asgrid(field)
+    grid = GridInterface.gridify(field)
     polys = (GridInterface.cell_geometry(grid, i) for i in 1:GridInterface.ncells(grid))
     values .= Iterators.map(polys) do poly
         points = GI.getpoint(GI.getexterior(poly))
@@ -196,11 +197,11 @@ test_integration_weights(field, regridder) = regridder.dst_areas
 """
     grid_of(x) -> GridInterface grid
 
-The GridInterface grid CR regrids `x` as: `ConservativeRegridding.asgrid(x)`
-(the provider of a native grid or field, the grid itself for a GridInterface
-grid). What `Regridder(x, ...)` regrids.
+The GridInterface grid `Regridder(x, ...)` regrids: `GridInterface.gridify(x)`.
+That is the provider of a native grid or field, and the grid itself for a
+GridInterface grid.
 """
-grid_of(x) = asgrid(x)
+grid_of(x) = GridInterface.gridify(x)
 
 # the old (native) matrix restricted to the subset's parent indices
 function _restrict(R, rows, cols)

@@ -121,13 +121,10 @@ ConservativeRegridding.save_esmf_weights
 
 ### Grids
 
-What `Regridder` makes of its inputs; see [Grid Interface](interfaces/grids.md) for
-regridding your own grid type.
-
-```@docs
-ConservativeRegridding.asgrid
-ConservativeRegridding.PolygonVectorGrid
-```
+`Regridder` regrids GridInterface grids. See [Grid Interface](interfaces/grids.md) for
+what it makes of its inputs and for regridding your own grid type. The grids it builds
+for bare arrays are GridInterface's, and ConservativeRegridding exports their names:
+`CellBasedGrid`, `RegularGrid`, `ExplicitPolygonGrid` and `PolygonVectorGrid`.
 
 ### Candidate search
 
@@ -162,10 +159,7 @@ These are the various intersection operators already implemented:
 
 ```@docs
 ConservativeRegridding.DefaultIntersectionOperator
-ConservativeRegridding.ClipKind
-ConservativeRegridding.ConvexClip
-ConservativeRegridding.GeneralClip
-ConservativeRegridding.clip_kind
+ConservativeRegridding.intersection_algorithm
 ConservativeRegridding.DefaultIntersectionFailureError
 ConservativeRegridding.IntersectionGridOperator
 ConservativeRegridding.intersection_polygon_type

@@ -153,9 +153,9 @@ Cartesian boxes may be paired), each listed once, in the deterministic weighted
 order both the serial and the threaded search share. Every pair that truly
 overlaps is listed; a listed pair need not overlap.
 
-`threaded` is a `GeometryOpsCore.BoolsAsTypes`. Hand the result to the
-index-pairs form of [`intersection_areas`](@ref) to assemble over pairs
-discovered some other way, or to compare discoveries.
+`threaded` is a `GeometryOpsCore.BoolsAsTypes`. Pass the result as the
+`candidate_pairs` argument of [`intersection_areas`](@ref) to assemble the matrix
+from it.
 """
 candidate_pairs(threaded::BoolsAsTypes, dst_tree, src_tree) =
     get_all_candidate_pairs(threaded, Extents.intersects, src_tree, dst_tree)
@@ -253,21 +253,27 @@ end
 
 """
     intersection_areas(manifold, threaded, dst, src;
-                       intersection_operator = DefaultIntersectionOperator(manifold, src, dst),
+                       intersection_operator = DefaultIntersectionOperator(manifold),
                        dst_tree = treeify(dst; leaf_capacity = ForSweeps()),
                        src_tree = treeify(src; leaf_capacity = ForSweeps()),
                        npartitions = Threads.nthreads() * 4, progress = false,
                        cache = nothing)
 
-Assemble the sparse intersection matrix between the GridInterface grids `src`
-and `dst` on `manifold`.  Returns a `SparseMatrixCSC` of the output of the
-intersection operator. The candidate pairs come from a dual-tree search of
-`src_tree` against `dst_tree` (SpatialTreeInterface trees whose leaves emit
-the grids' cell indices; a `GridAndTree` answers its stored tree); the operator
-reads the cells of the pairs from the grids.
+Assemble the sparse intersection matrix between the grids `src` and `dst` on
+`manifold`.  Returns a `SparseMatrixCSC` of the output of the intersection operator.
+
+The candidate pairs of cells come from a dual-tree search of `src_tree` against
+`dst_tree`.  The trees are SpatialTreeInterface trees whose leaves hold the cell
+indices of the grids.  The operator reads the cells of each pair from the grids, with
+`cell_geometry`.
 
 This is more of a developer level function, which pulls together the intersection operator interface.
 Users should go through [`Regridder`](@ref)`(…; intersection_operator = …)`.
+
+On `Spherical` the default operator clips convex cells only, so for cells that are
+not convex or that have holes, pass
+`DefaultIntersectionOperator(`[`intersection_algorithm`](@ref)`(manifold, src, dst))`
+as `intersection_operator`.
 
 This calls out to five functions, which dispatch on `intersection_operator`:
 
@@ -297,7 +303,7 @@ and serial COO buffers across calls.
 """
 function intersection_areas(
         manifold::M, threaded::BoolsAsTypes, dst, src;
-        intersection_operator = DefaultIntersectionOperator(manifold, src, dst),
+        intersection_operator = DefaultIntersectionOperator(manifold),
         dst_tree = treeify(dst; leaf_capacity = ForSweeps()),
         src_tree = treeify(src; leaf_capacity = ForSweeps()),
         npartitions::Int = Threads.nthreads() * 4,
@@ -334,22 +340,37 @@ end
 
 """
     intersection_areas(manifold, threaded, dst, src, candidate_pairs;
-                       intersection_operator = DefaultIntersectionOperator(manifold, src, dst),
+                       intersection_operator = DefaultIntersectionOperator(manifold),
                        npartitions = Threads.nthreads() * 4, progress = false,
                        cache = nothing)
 
-Assemble the sparse intersection matrix between the GridInterface grids `src`
-and `dst` over the candidate `(src_index, dst_index)` pairs given, instead of
-the pairs a dual-tree search of the grids' trees would name. The pairs are in
-the grids' cell indices, each listed once; every pair that truly overlaps must be
-listed. The operator interface, the threading and the cache are the tree
-form's. [`candidate_pairs`](@ref) names the pairs the tree form would use, so
-the two forms assemble the same matrix from the same trees.
+Assemble the sparse intersection matrix between the grids `src` and `dst` on
+`manifold`, from a list of candidate pairs of cells that you supply.  Returns a
+`SparseMatrixCSC` of the output of the intersection operator.
+
+Use this method when you already know which cells can overlap.  The other method of
+`intersection_areas` finds the candidate pairs itself, by searching the trees of the
+two grids.  This method skips that search.
+
+`candidate_pairs` is a vector of `(src_index, dst_index)` tuples of cell indices:
+
+- Every pair of cells that overlaps must be in the list.  A pair that is missing gets
+  no entry in the matrix.
+- A pair in the list does not have to overlap.  The operator measures it and stores
+  nothing for it.
+- Each pair must appear only once.
+
+[`candidate_pairs`](@ref) returns the list that the tree search would produce.  With
+that list, both methods return the same matrix.
+
+`threaded` and the keywords `intersection_operator`, `npartitions`, `progress` and
+`cache` mean the same as in the other method.  That includes the note about
+non-convex cells on the sphere.
 """
 function intersection_areas(
         manifold::M, threaded::BoolsAsTypes, dst, src,
         candidate_pairs::AbstractVector{Tuple{Int, Int}};
-        intersection_operator = DefaultIntersectionOperator(manifold, src, dst),
+        intersection_operator = DefaultIntersectionOperator(manifold),
         npartitions::Int = Threads.nthreads() * 4,
         progress = false,
         cache = nothing,

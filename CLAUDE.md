@@ -39,13 +39,13 @@ Regridder (sparse matrix + area vectors)
     ↓ constructed by
 Intersection Areas (dual DFS candidate search + parallel intersection computation)
     ↓ operates on
-GridInterface grids (`ncells`, `cell_geometry`, `treeify`) — CR's own `CellBasedGrid`/`RegularGrid`/`ExplicitPolygonGrid`/`PolygonVectorGrid` and the extensions' providers
+GridInterface grids (`ncells`, `cell_geometry`, `treeify`) — GridInterface's `CellBasedGrid`/`RegularGrid`/`ExplicitPolygonGrid`/`PolygonVectorGrid` and the extensions' providers
 ```
 
 ### Regridder (`src/regridder/`)
 
 **`Regridder`** (`regridder.jl`): Stores a sparse intersection matrix, source/destination area vectors, and temporary work arrays.
-- Constructor: `Regridder(dst, src)` auto-detects manifold, turns inputs into GridInterface grids (`asgrid`), treeifies them (`GridInterface.treeify(g; leaf_capacity = ForSweeps())`), runs dual DFS, computes intersections
+- Constructor: `Regridder(dst, src)` auto-detects manifold, turns inputs into GridInterface grids (`input_grid`, which calls `GridInterface.gridify`), wraps a grid with expensive cell geometry in `GridInterface.Structured.GridAndFaceMatrices` when it is a structured quadrilateral grid and in `GridInterface.GridAndGeometry` when it is still expensive after that (the experimental `autowrap` keyword, on by default), treeifies them (`GridInterface.treeify(g; leaf_capacity = ForSweeps())`), runs dual DFS, computes intersections
 - `transpose(regridder)` returns reverse-direction regridder sharing underlying data (no copy)
 - `normalize!` scales intersection matrix by its maximum value
 
@@ -63,12 +63,13 @@ GridInterface grids (`ncells`, `cell_geometry`, `treeify`) — CR's own `CellBas
 - The whole interface is `@public` (including `output_eltype` and `should_store_result`).
 
 **Concrete operators** (`intersection_operators/`, one file each):
-- `DefaultIntersectionOperator(manifold, src, dst)` dispatches on manifold and the grids' `cellshape` (Planar: `FosterHormannClipping`; Spherical: `ConvexConvexSutherlandHodgman` when both grids are `ConvexCells`, `FosterHormannClipping(Spherical())` otherwise) and uses all defaults, storing intersection areas.
+- `DefaultIntersectionOperator(algorithm)` holds a GeometryOps clipping algorithm (`FosterHormannClipping`, `ConvexConvexSutherlandHodgman` or `OverlayNG`) and an optional clip cache, and stores intersection areas with all the interface defaults. `DefaultIntersectionOperator(manifold)` is Foster-Hormann on `Planar` and convex-convex Sutherland-Hodgman on `Spherical`. It knows nothing about grids.
+- `intersection_algorithm(manifold, src, dst)` (`regridder.jl`) chooses the algorithm from the two grids. Only the `Regridder` constructor calls it, and only when no `intersection_operator` is passed. Rule: `Planar` → Foster-Hormann; `Spherical` → Sutherland-Hodgman, or `OverlayNG` when either grid's `cellshape` is `GeneralCells` (Foster-Hormann on the sphere returns wrong areas for cells that share an edge; `OverlayNG` is exact there but hundreds of times slower per pair). Downstream packages add methods for their own grid types. `intersection_areas` defaults to `DefaultIntersectionOperator(manifold)` and never reads `cellshape`.
 - `IntersectionGridOperator` stores the raw intersection *polygons* instead of areas (overrides `output_eltype`/`should_store_result`); requires `normalize = false`. Demo in `examples/intersection_grid_assembler.jl`.
 
 ### Grids (`src/grids.jl`)
 
-CR regrids [GridInterface](../GridInterface.jl) grids. `asgrid(x)` is the grid `Regridder` regrids for an input: identity on a GridInterface grid; CR's own grids for bare inputs — `CellBasedGrid(manifold, points)` for an (n+1)×(m+1) corner matrix, `ExplicitPolygonGrid` for a polygon matrix, `RegularGrid(manifold, x, y)` for an axis pair, `PolygonVectorGrid` (R-tree fallback tree) for a polygon vector; the extensions define it for their native objects. The engine reads `ncells`, `cell_geometry`, `cell_area`, `cellshape` and `treeify(grid; leaf_capacity = ForSweeps())` (`GridInterface.Structured`'s `TopDownQuadtreeCursor` for structured grids). A grid paired with a tree you already have is `GridInterface.GridAndTree(grid, tree)`.
+CR regrids [GridInterface](../GridInterface.jl) grids. `GridInterface.gridify(x)` is the hook that returns the grid for an object: identity on a GridInterface grid, and the extensions define it for their native objects. The private `input_grid(manifold, x)` is `Regridder`'s input handling: it builds a GridInterface grid for a bare array — `CellBasedGrid(manifold, points)` for an (n+1)×(m+1) corner matrix, `ExplicitPolygonGrid` for a polygon matrix, `RegularGrid(manifold, x, y)` for an axis pair, `PolygonVectorGrid(manifold, polygons)` (R-tree fallback tree) for a polygon vector — and calls `gridify` for anything else. `input_manifold(x)` guesses the manifold of a bare array for the two-argument `Regridder`. All four grid types live in GridInterface; CR only re-exports the names. The engine reads `ncells`, `cell_geometry`, `cell_area` and `treeify(grid; leaf_capacity = ForSweeps())` (`GridInterface.Structured`'s `TopDownQuadtreeCursor` for structured grids). `Regridder` also reads `cellshape`, through `intersection_algorithm`. A grid paired with a tree you already have is `GridInterface.GridAndTree(grid, tree)`.
 
 ### Manifold Support
 
@@ -84,7 +85,7 @@ The manifold affects extent computation, intersection algorithms, and area calcu
 
 ### Package Extensions (`ext/`)
 
-All follow the same pattern: a GridInterface provider for the native grid type (a `Structured.AbstractStructuredGrid` with face hooks) plus `ConservativeRegridding.asgrid(native) = provider`, and the field plumbing (`extract_*_arraylike`, `initialize_regridding!`, `finalize_regridding!`).
+All follow the same pattern: a GridInterface provider for the native grid type (a struct that joins with `GridInterface.Structured.@structured_quadrilateral T` and implements the face hooks; there is no grid supertype, and a verb the provider writes itself goes in the macro's `except` list) plus `GridInterface.gridify(native) = provider`, and the field plumbing (`extract_*_arraylike`, `initialize_regridding!`, `finalize_regridding!`).
 
 - **OceananigansExt**: LatitudeLongitudeGrid, RectilinearGrid → `OceananigansLatLonGrid`; TripolarGrid, RotatedLatitudeLongitudeGrid → `OceananigansCurvilinearGrid` (a U-pivot grid regrids as `FoldedLayoutGrid`: the field layout with the fold row's duplicates as zero-area ghosts); ConformalCubedSphereGrid → `OceananigansCubedSphereGrid`
 - **ClimaCoreExt**: Cubed sphere topologies → `ClimaCoreCubedSphereGrid` (6 faces, element order of the topology). Also provides custom `Regridder` constructors for spectral-element (SE) spaces: SE↔FV regridding is assembled by two `InPlace` intersection operators (`SEToFVIntersectionOperator`, `FVToSEIntersectionOperator`) that plug into the shared `intersection_areas` driver — FV→SE overrides `work_items` to make each element (not each candidate pair) the unit of parallel work for its local mass-matrix solve.
@@ -94,4 +95,4 @@ All follow the same pattern: a GridInterface provider for the native grid type (
 
 ### API Surface
 
-The package uses `@public` from SciMLPublic for API visibility: `Regridder`, `regrid`, `regrid!`, `areas` are public; so is the N-D regridding interface (`AbstractDimensionalSlicer`, `NDSliceLoop`, `slice_views`, `extract_source_arraylike`, `extract_dest_arraylike`); so is the intersection-operator interface (`intersection_areas`, `DefaultIntersectionOperator`, `IntersectionGridOperator`, `IntersectionReturnStyle`, `OutOfPlaceSingleResult`, `InPlace`, `work_items`, `output_matrix_size`, `output_eltype`, `should_store_result`). `asgrid`, `PolygonVectorGrid` and the re-exported `CellBasedGrid`, `RegularGrid`, `ExplicitPolygonGrid` are exported.
+The package uses `@public` from SciMLPublic for API visibility: `Regridder`, `regrid`, `regrid!`, `areas` are public; so is the N-D regridding interface (`AbstractDimensionalSlicer`, `NDSliceLoop`, `slice_views`, `extract_source_arraylike`, `extract_dest_arraylike`); so is the intersection-operator interface (`intersection_areas`, `DefaultIntersectionOperator`, `intersection_algorithm`, `IntersectionGridOperator`, `IntersectionReturnStyle`, `OutOfPlaceSingleResult`, `InPlace`, `work_items`, `output_matrix_size`, `output_eltype`, `should_store_result`). The re-exported GridInterface grids `PolygonVectorGrid`, `CellBasedGrid`, `RegularGrid` and `ExplicitPolygonGrid` are exported. Packages extend `GridInterface.gridify` for their own objects.

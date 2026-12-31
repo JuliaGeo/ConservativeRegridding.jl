@@ -13,9 +13,9 @@ import Healpix
 const HealpixExt = Base.get_extension(ConservativeRegridding, :ConservativeRegriddingHealpixExt)
 
 @testset "HealpixMapGrid provider" begin
-    @testset "asgrid, sizes, manifold" begin
+    @testset "gridify, sizes, manifold" begin
         map = Healpix.HealpixMap{Float64, Healpix.NestedOrder}(4)
-        g = ConservativeRegridding.asgrid(map)
+        g = GridInterface.gridify(map)
         @test g isa HealpixExt.HealpixMapGrid{Healpix.NestedOrder}
         @test ncells(g) == 12 * 4^2  # 192 pixels
         @test nfaces(g) == 12
@@ -23,7 +23,7 @@ const HealpixExt = Base.get_extension(ConservativeRegridding, :ConservativeRegri
         @test GOCore.best_manifold(map) == GO.Spherical()
 
         ring = Healpix.HealpixMap{Float64, Healpix.RingOrder}(8)
-        gr = ConservativeRegridding.asgrid(ring)
+        gr = GridInterface.gridify(ring)
         @test gr isa HealpixExt.HealpixMapGrid{Healpix.RingOrder}
         @test ncells(gr) == 12 * 8^2
     end
@@ -75,6 +75,13 @@ const HealpixExt = Base.get_extension(ConservativeRegridding, :ConservativeRegri
         dst = Healpix.HealpixMap{Float64, Healpix.RingOrder}(4)
         R = ConservativeRegridding.Regridder(dst, src; threaded = false)
         @test size(R) == (12 * 4^2, 12 * 2^2)
+
+        # The provider computes its corners on every read, so `Regridder` stores them.
+        # The result is the same as reading them from the grid, bit for bit.
+        @test GridInterface.has_expensive_cell_geometry(GridInterface.gridify(src))
+        Rgiven = ConservativeRegridding.Regridder(dst, src; threaded = false, autowrap = false)
+        @test R.intersections == Rgiven.intersections
+        @test R.src_areas == Rgiven.src_areas && R.dst_areas == Rgiven.dst_areas
         out = zeros(12 * 4^2)
         ConservativeRegridding.regrid!(out, R, ones(12 * 2^2))
         @test all(isapprox.(out, 1.0; atol = 1e-9))

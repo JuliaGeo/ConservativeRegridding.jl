@@ -121,7 +121,7 @@ const ClimaCoreExt = Base.get_extension(ConservativeRegridding, :ConservativeReg
         # This is the principled-version analogue of PDF Eq. 21 collapsed to a
         # single element. Note that individual B[i,j] entries form the FULL mass
         # matrix Mᵢⱼ, not the diagonal Wᵉᵢⱼ — those agree only under GLL quadrature.
-        se_grid = ConservativeRegridding.asgrid(space)
+        se_grid = GridInterface.gridify(space)
 
         for face in 1:6
             ne = Topologies.mesh(Spaces.topology(space)).ne

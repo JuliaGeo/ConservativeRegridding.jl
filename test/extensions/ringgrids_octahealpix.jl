@@ -17,16 +17,16 @@ leaves(node) = STI.isleaf(node) ? [node] :
 
 sweep_tree(g) = GridInterface.treeify(g; leaf_capacity = GridInterface.ForSweeps())
 
-@testset "OctaHEALPix provider: asgrid" begin
+@testset "OctaHEALPix provider: gridify" begin
     field = rand(OctaHEALPixGrid, 4)          # nlat_half = nside = 4
-    g = ConservativeRegridding.asgrid(field)
+    g = GridInterface.gridify(field)
 
     @test g isa RingGridsExt.OctaHEALPixRingGrid
     @test ncells(g) == 4 * 4^2                 # 64 pixels
     @test nfaces(g) == 4                       # 4 base faces (octahedral)
     @test GOCore.best_manifold(g) == GO.Spherical()
     @test GOCore.best_manifold(field) == GO.Spherical()
-    @test ConservativeRegridding.asgrid(field.grid) isa RingGridsExt.OctaHEALPixRingGrid
+    @test GridInterface.gridify(field.grid) isa RingGridsExt.OctaHEALPixRingGrid
 
     tree = sweep_tree(g)
     @test STI.isspatialtree(typeof(tree))
@@ -37,7 +37,7 @@ end
     # The quadrant faces subdivide by index range, not a Morton nest, so every
     # nlat_half works — pow2 and not.
     for nside in (1, 2, 3, 4, 5, 7, 8, 16)
-        g = ConservativeRegridding.asgrid(rand(OctaHEALPixGrid, nside))
+        g = GridInterface.gridify(rand(OctaHEALPixGrid, nside))
         @test g isa RingGridsExt.OctaHEALPixRingGrid
         @test g.nside == nside
         @test ncells(g) == 4 * nside^2
@@ -123,6 +123,20 @@ end
     R = ConservativeRegridding.Regridder(dst, src)
     @test R isa ConservativeRegridding.Regridder
     @test size(R.intersections) == (length(dst), length(src))
+
+    # The provider computes its corners on every read, so `Regridder` stores them.
+    # The result is the same as reading them from the grid, bit for bit.
+    @test GridInterface.has_expensive_cell_geometry(GridInterface.gridify(src))
+    Rgiven = ConservativeRegridding.Regridder(dst, src; autowrap = false)
+    @test R.intersections == Rgiven.intersections
+    @test R.src_areas == Rgiven.src_areas && R.dst_areas == Rgiven.dst_areas
+
+    # The provider answers `cell_boundary` itself, so stored vertices do not make its
+    # polygons cheap.  `Regridder` stores the polygons on top of them.
+    stored = ConservativeRegridding.with_stored_geometry(GridInterface.gridify(src))
+    @test stored isa GridInterface.GridAndGeometry
+    @test parent(stored) isa GridInterface.Structured.GridAndFaceMatrices
+    @test !GridInterface.has_expensive_cell_geometry(stored)
 
     # Constant-field preservation: canary for partition gaps/overlaps and for
     # polygon orientation (wrong winding ⇒ negative areas ⇒ dropped ⇒ NaN).

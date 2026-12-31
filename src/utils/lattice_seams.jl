@@ -2,7 +2,7 @@
 # their `facecross` and `facefan` methods. `periodic` and `collapsed` are
 # `NTuple{2,Bool}`: whether lattice axis 1 (2) closes on itself, and whether
 # the bottom (top) row is one point, a pole.
-using GridInterface.Structured: AbstractStructuredGrid, facefan, faceindex, facesize
+using GridInterface.Structured: structured_facefan, faceindex, facesize
 
 # `facecross`: a periodic axis wraps onto the opposite side; a collapsed row has
 # nothing across it.
@@ -19,10 +19,10 @@ end
 
 # `facefan`: every cell of a collapsed row meets at its pole, counter-clockwise
 # about it (westward along the bottom row, eastward along the top); any other
-# vertex is GridInterface's default walk through `facecross`.
-function lattice_fan(g::AbstractStructuredGrid, collapsed, f, a, b)
+# vertex is GridInterface's walk through `facecross`, `structured_facefan`.
+function lattice_fan(g, collapsed, f, a, b)
     ni, nj = facesize(g, f)
     collapsed[1] && b == 1 && return Int[faceindex(g, f, i, 1) for i in ni:-1:1]
     collapsed[2] && b == nj + 1 && return Int[faceindex(g, f, i, nj) for i in 1:ni]
-    return invoke(facefan, Tuple{AbstractStructuredGrid,Any,Any,Any}, g, f, a, b)
+    return structured_facefan(g, f, a, b)
 end

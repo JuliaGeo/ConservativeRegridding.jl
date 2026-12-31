@@ -9,7 +9,7 @@ using SparseArrays
 
 # CR's grid for a bare input (a corner or polygon matrix, an axis pair) and the tree
 # `Regridder` sweeps it with.
-cr_grid(manifold, x) = ConservativeRegridding.asgrid(manifold, x)
+cr_grid(manifold, x) = ConservativeRegridding.input_grid(manifold, x)
 sweep_tree(grid) = GridInterface.treeify(grid; leaf_capacity = GridInterface.ForSweeps())
 
 @testset "Polygon matrices preserve storage order independently of topology" begin
@@ -18,8 +18,9 @@ sweep_tree(grid) = GridInterface.treeify(grid; leaf_capacity = GridInterface.For
     cells = [polygon(i, j) for i in 0:5, j in 0:3]
     polygons = reshape(vec(cells)[mod.(7 .* (0:23), 24) .+ 1], 6, 4)
     grid = cr_grid(GO.Planar(), polygons)
-    @test grid isa GridInterface.Structured.AbstractLatticeGrid
-    @test !(grid isa GridInterface.Structured.AbstractStructuredGrid)
+    @test grid isa GridInterface.Structured.ExplicitPolygonGrid
+    @test GridInterface.Structured.islattice(grid)
+    @test !GridInterface.Structured.is_structured_quadrilateral_grid(grid)
     @test all(k -> GridInterface.cell_geometry(grid, k) === polygons[k], eachindex(polygons))
     @test sort(GridInterface.subtree_indices(sweep_tree(grid))) == collect(eachindex(polygons))
 
@@ -53,6 +54,316 @@ end
 
     planar_op = ConservativeRegridding.DefaultIntersectionOperator(GO.Planar())
     @test ConservativeRegridding.task_local_operator(planar_op) === planar_op
+
+    general_op = ConservativeRegridding.DefaultIntersectionOperator(GO.FosterHormannClipping(GO.Spherical()))
+    @test ConservativeRegridding.task_local_operator(general_op) === general_op
+end
+
+# A grid type with its own `intersection_algorithm` method: general cells by declaration,
+# clipped as convex cells against another grid of the same type.
+struct ConvexPolygonGrid{G}
+    grid::G
+end
+GridInterface.isgrid(::ConvexPolygonGrid) = true
+ConservativeRegridding.intersection_algorithm(
+    m::GO.Spherical, ::ConvexPolygonGrid, ::ConvexPolygonGrid) = GO.ConvexConvexSutherlandHodgman(m)
+
+@testset "intersection_algorithm and the DefaultIntersectionOperator constructors" begin
+    CR = ConservativeRegridding
+    sphere = GO.Spherical()
+    tosphere = GO.UnitSpherical.UnitSphereFromGeographic()
+    corners(n, lon, lat) = [tosphere((λ, φ)) for λ in range(lon..., length = n + 1), φ in range(lat..., length = n + 1)]
+    polygons(n, lon, lat) = (c = corners(n, lon, lat); vec([GI.Polygon([GI.LinearRing(
+        [c[i, j], c[i+1, j], c[i+1, j+1], c[i, j+1], c[i, j]])]) for i in 1:n, j in 1:n]))
+    convex = cr_grid(sphere, corners(6, (0.0, 40.0), (0.0, 30.0)))            # a structured grid: ConvexCells
+    general = GridInterface.PolygonVectorGrid(sphere, polygons(4, (3.3, 37.9), (2.1, 33.7));
+        cellshape = GridInterface.GeneralCells())
+    @test GridInterface.cellshape(convex) isa GridInterface.ConvexCells
+    @test GridInterface.cellshape(general) isa GridInterface.GeneralCells
+    planar = cr_grid(GO.Planar(), (0.0:1.0:4.0, 0.0:1.0:4.0))
+
+    # The manifold constructor never looks at a grid.
+    @test CR.DefaultIntersectionOperator(GO.Planar()).algorithm == GO.FosterHormannClipping(GO.Planar())
+    @test CR.DefaultIntersectionOperator(sphere).algorithm == GO.ConvexConvexSutherlandHodgman(sphere)
+
+    # The rule `Regridder` applies.
+    sutherland_hodgman = GO.ConvexConvexSutherlandHodgman(sphere)
+    overlay = GO.OverlayNG(sphere)
+    @test (@inferred CR.intersection_algorithm(GO.Planar(), planar, planar)) == GO.FosterHormannClipping(GO.Planar())
+    @test (@inferred CR.intersection_algorithm(sphere, convex, convex)) == sutherland_hodgman
+    @test (@inferred CR.intersection_algorithm(sphere, general, convex)) == overlay
+    @test (@inferred CR.intersection_algorithm(sphere, convex, general)) == overlay
+    @test (@inferred CR.intersection_algorithm(sphere, general, general)) == overlay
+
+    # All three operators are inferable and agree on convex cells.
+    p1 = GridInterface.cell_geometry(convex, 1)
+    p2 = GridInterface.cell_geometry(general, 1)
+    convex_op = @inferred CR.DefaultIntersectionOperator(sutherland_hodgman)
+    general_op = @inferred CR.DefaultIntersectionOperator(overlay)
+    foster_hormann_op = @inferred CR.DefaultIntersectionOperator(GO.FosterHormannClipping(sphere))
+    @test (@inferred convex_op(p1, p2)) ≈ (@inferred general_op(p1, p2)) ≈ (@inferred foster_hormann_op(p1, p2))
+    @test CR.task_local_operator(general_op) === general_op
+    @test (@inferred CR.task_local_operator(convex_op)(p1, p2)) == convex_op(p1, p2)
+
+    # `Regridder` chooses from the grids.  `intersection_areas` does not look at them.
+    areas_with(op) = CR.intersection_areas(
+        sphere, GeometryOpsCore.False(), convex, general; intersection_operator = op)
+    @test CR.Regridder(sphere, convex, general).intersections == areas_with(general_op)
+    @test CR.intersection_areas(sphere, GeometryOpsCore.False(), convex, general) == areas_with(convex_op)
+    @test areas_with(convex_op) ≈ areas_with(general_op)
+    @test CR.Regridder(sphere, convex, general; intersection_operator = convex_op).intersections ==
+          areas_with(convex_op)
+
+    # A package can add a method for its own grid type.
+    own = ConvexPolygonGrid(general)
+    @test GridInterface.cellshape(own) isa GridInterface.GeneralCells
+    @test CR.intersection_algorithm(sphere, own, own) == sutherland_hodgman
+    @test CR.intersection_algorithm(sphere, own, general) == overlay
+end
+
+@testset "General cells on the sphere" begin
+    CR = ConservativeRegridding
+    sphere = GO.Spherical()
+    tosphere = GO.UnitSpherical.UnitSphereFromGeographic()
+    polygon(lonlats) = GI.Polygon([GI.LinearRing([tosphere(p) for p in lonlats])])
+    op = CR.DefaultIntersectionOperator(GO.OverlayNG(sphere))
+    convex_op = CR.DefaultIntersectionOperator(sphere)
+    unit_area = sphere.radius^2
+
+    @testset "cells that share an edge do not intersect" begin
+        cell = polygon([(0, 0), (10, 0), (10, 10), (0, 10), (0, 0)])
+        east = polygon([(10, 0), (20, 0), (20, 10), (10, 10), (10, 0)])           # a whole meridian edge
+        south = polygon([(0, -10), (10, -10), (10, 0), (0, 0), (0, -10)])         # a whole equator edge
+        offset = polygon([(10, 3), (20, 3), (20, 17), (10, 17), (10, 3)])         # part of an edge
+        corner = polygon([(10, 10), (20, 10), (20, 20), (10, 20), (10, 10)])      # one vertex
+        for neighbour in (east, south, corner)
+            @test op(cell, neighbour) == 0
+            @test op(neighbour, cell) == 0
+        end
+        # The ends of the shared part lie on the other cell's edge only up to rounding.
+        @test op(cell, offset) < 1e-12 * unit_area
+        @test op(offset, cell) < 1e-12 * unit_area
+        @test op(cell, cell) ≈ GO.area(sphere, cell)
+    end
+
+    @testset "a non-convex cell" begin
+        # An L-shaped cell.  The geodesic from (0, 0) to (10, 10) cuts it into two
+        # convex pieces, so the convex clipper gives its intersections independently.
+        L = polygon([(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20), (0, 0)])
+        piece1 = polygon([(0, 0), (20, 0), (20, 10), (10, 10), (0, 0)])
+        piece2 = polygon([(0, 0), (10, 10), (10, 20), (0, 20), (0, 0)])
+        others = (
+            polygon([(5, 5), (25, 3), (27, 16), (4, 18), (5, 5)]),               # crosses the notch
+            polygon([(8, 8), (14, 7), (15, 15), (7, 14), (8, 8)]),               # covers the inner corner
+            polygon([(-5, -5), (30, -5), (30, 30), (-5, 30), (-5, -5)]),         # contains the cell
+            polygon([(10, 10), (20, 10), (20, 20), (10, 20), (10, 10)]),         # fills the notch
+        )
+        for other in others
+            expected = convex_op(piece1, other) + convex_op(piece2, other)
+            @test op(L, other) ≈ expected atol = 1e-12 * unit_area
+            @test op(other, L) ≈ expected atol = 1e-12 * unit_area
+        end
+        @test op(L, others[1]) > 0
+        @test op(L, others[3]) ≈ GO.area(sphere, L)
+        @test op(L, others[4]) == 0
+    end
+
+    @testset "a constant field between two general polygon vectors is conserved" begin
+        # Two global longitude-latitude grids declared as general cells.  Their cells
+        # share meridian and equator edges, and the pole cells have a repeated vertex.
+        function cells(nlon, nlat)
+            c = [tosphere((λ, φ)) for λ in range(-180, 180; length = nlon + 1), φ in range(-90, 90; length = nlat + 1)]
+            return vec([GI.Polygon([GI.LinearRing([c[i, j], c[i+1, j], c[i+1, j+1], c[i, j+1], c[i, j]])])
+                for i in 1:nlon, j in 1:nlat])
+        end
+        general(polygons) = GridInterface.PolygonVectorGrid(sphere, polygons; cellshape = GridInterface.GeneralCells())
+        src = general(cells(18, 9))
+        dst = general(cells(12, 6))
+        @test CR.intersection_algorithm(sphere, src, dst) == GO.OverlayNG(sphere)
+
+        regridder = CR.Regridder(dst, src)
+        convex = CR.Regridder(dst, src; intersection_operator = convex_op)
+        # Edges that coincide only up to rounding can leave slivers of negligible area.
+        @test maximum(abs, regridder.intersections - convex.intersections) < 1e-12 * unit_area
+        @test regridder.intersections == CR.Regridder(dst, src; threaded = false).intersections
+
+        out = zeros(GridInterface.ncells(dst))
+        CR.regrid!(out, regridder, ones(GridInterface.ncells(src)))
+        @test out ≈ ones(GridInterface.ncells(dst)) rtol = 1e-12
+        @test sum(regridder.intersections) ≈ 4π * unit_area
+    end
+
+    @testset "a bare vector with a non-convex polygon takes the general path" begin
+        L = polygon([(0, 0), (20, 0), (20, 10), (10, 10), (10, 20), (0, 20), (0, 0)])
+        square = polygon([(40, 0), (50, 0), (50, 10), (40, 10), (40, 0)])
+        c = [tosphere((λ, φ)) for λ in range(-20, 70; length = 10), φ in range(-20, 40; length = 7)]
+        src = vec([GI.Polygon([GI.LinearRing([c[i, j], c[i+1, j], c[i+1, j+1], c[i, j+1], c[i, j]])])
+            for i in 1:9, j in 1:6])
+        dst = [L, square]
+        @test GridInterface.cellshape(cr_grid(sphere, src)) isa GridInterface.ConvexCells
+        @test GridInterface.cellshape(cr_grid(sphere, dst)) isa GridInterface.GeneralCells
+        @test CR.intersection_algorithm(sphere, cr_grid(sphere, src), cr_grid(sphere, dst)) == GO.OverlayNG(sphere)
+
+        regridder = CR.Regridder(dst, src)
+        @test vec(sum(regridder.intersections; dims = 2)) ≈ [GO.area(sphere, L), GO.area(sphere, square)]
+        out = zeros(2)
+        CR.regrid!(out, regridder, ones(length(src)))
+        @test out ≈ ones(2) rtol = 1e-12
+    end
+end
+
+# A native object that carries a grid.  It defines `gridify` and nothing else.
+struct NativeField{G}
+    grid::G
+end
+GridInterface.gridify(field::NativeField) = field.grid
+
+@testset "A native object only has to define gridify" begin
+    CR = ConservativeRegridding
+    mars = GO.Spherical(; radius = 3.3895e6)
+    tosphere = GO.UnitSpherical.UnitSphereFromGeographic()
+    corners(nx, ny, lon, lat) =
+        [tosphere((λ, φ)) for λ in range(lon..., length = nx + 1), φ in range(lat..., length = ny + 1)]
+    src = cr_grid(mars, corners(12, 6, (0.0, 60.0), (-20.0, 30.0)))
+    dst = cr_grid(mars, corners(7, 5, (1.3, 58.1), (-18.7, 28.4)))
+
+    # The manifold is the one its grid declares.
+    @test !hasmethod(GeometryOpsCore.best_manifold, Tuple{typeof(NativeField(src))})
+    @test CR.input_manifold(NativeField(src)) == mars
+    @test CR.areas(NativeField(src)) == CR.areas(src)
+
+    given = CR.Regridder(dst, src)
+    for (d, s) in ((NativeField(dst), NativeField(src)), (dst, NativeField(src)), (NativeField(dst), src))
+        native = CR.Regridder(d, s)
+        @test native.intersections == given.intersections
+        @test native.src_areas == given.src_areas && native.dst_areas == given.dst_areas
+    end
+
+    # Two different manifolds are still an error.
+    flat = cr_grid(GO.Planar(), (0.0:1.0:4.0, 0.0:1.0:4.0))
+    @test_throws ArgumentError CR.Regridder(NativeField(flat), NativeField(src))
+end
+
+# A grid whose polygons are expensive to read.  It counts the reads.
+struct CountedGrid{G}
+    grid::G
+    reads::Threads.Atomic{Int}
+end
+CountedGrid(grid) = CountedGrid(grid, Threads.Atomic{Int}(0))
+GridInterface.isgrid(::CountedGrid) = true
+GridInterface.ncells(g::CountedGrid) = GridInterface.ncells(g.grid)
+GeometryOpsCore.best_manifold(g::CountedGrid) = GeometryOpsCore.best_manifold(g.grid)
+GridInterface.cellshape(g::CountedGrid) = GridInterface.cellshape(g.grid)
+GridInterface.cell_extent(g::CountedGrid, i::Integer) = GridInterface.cell_extent(g.grid, i)
+GridInterface.has_expensive_cell_geometry(::CountedGrid) = true
+function GridInterface.cell_geometry(g::CountedGrid, i::Integer)
+    Threads.atomic_add!(g.reads, 1)
+    return GridInterface.cell_geometry(g.grid, i)
+end
+
+# Measured behind a function barrier, so the test's own dynamic call is not counted.
+wrap_allocations(grid) = @allocated ConservativeRegridding.with_stored_geometry(grid)
+
+@testset "autowrap stores expensive cell geometry" begin
+    CR = ConservativeRegridding
+    sphere = GO.Spherical()
+    tosphere = GO.UnitSpherical.UnitSphereFromGeographic()
+    corners(nx, ny, lon, lat) =
+        [tosphere((λ, φ)) for λ in range(lon..., length = nx + 1), φ in range(lat..., length = ny + 1)]
+    cheap_src = cr_grid(sphere, corners(24, 12, (0.0, 60.0), (-20.0, 30.0)))
+    cheap_dst = cr_grid(sphere, corners(17, 9, (1.3, 58.1), (-18.7, 28.4)))
+    same(a, b) = a.intersections == b.intersections && a.src_areas == b.src_areas && a.dst_areas == b.dst_areas
+
+    @testset "the result is the same, bit for bit" begin
+        for threaded in (false, true)
+            # A source with expensive geometry, then both sides, then neither.
+            for (dst, src) in ((cheap_dst, CountedGrid(cheap_src)),
+                               (CountedGrid(cheap_dst), CountedGrid(cheap_src)),
+                               (cheap_dst, cheap_src))
+                stored = CR.Regridder(dst, src; autowrap = true, threaded)
+                @test same(stored, CR.Regridder(dst, src; autowrap = false, threaded))
+                @test same(stored, CR.Regridder(dst, src; threaded))
+                @test same(stored, CR.Regridder(cheap_dst, cheap_src; threaded))
+            end
+        end
+    end
+
+    @testset "each polygon is computed once" begin
+        src = CountedGrid(cheap_src)
+        ncells = GridInterface.ncells(src)
+        @test src.reads[] == 0
+
+        # The tree of a grid on the sphere reads every polygon once, for its leaf boxes.
+        npairs = length(CR.candidate_pairs(GeometryOpsCore.False(), sweep_tree(cheap_dst), sweep_tree(src)))
+        @test src.reads[] == ncells
+
+        # Stored, every polygon is read once.  The tree, the pairs and the areas read the stored ones.
+        src.reads[] = 0
+        CR.Regridder(cheap_dst, src; autowrap = true)
+        @test src.reads[] == ncells
+
+        # As given, the polygon is read for the tree, for every candidate pair and for the area.
+        src.reads[] = 0
+        CR.Regridder(cheap_dst, src; autowrap = false)
+        @test src.reads[] == ncells + npairs + ncells
+
+        # `intersection_areas` takes the grid it is given.  It reads for the tree and for every pair.
+        src.reads[] = 0
+        CR.intersection_areas(sphere, GeometryOpsCore.False(), cheap_dst, src)
+        @test src.reads[] == ncells + npairs
+    end
+
+    @testset "which grids are wrapped" begin
+        # An expensive grid that is not a structured quadrilateral grid gets its polygons stored.
+        expensive = CountedGrid(cheap_src)
+        @test !GridInterface.Structured.is_structured_quadrilateral_grid(expensive)
+        wrapped = CR.with_stored_geometry(expensive)
+        @test wrapped isa GridInterface.GridAndGeometry
+        @test parent(wrapped) === expensive
+        @test !GridInterface.has_expensive_cell_geometry(wrapped)
+
+        # An expensive structured quadrilateral grid gets its vertices stored, and nothing more.
+        regular = cr_grid(sphere, (0.0:5.0:60.0, -20.0:5.0:30.0))
+        @test GridInterface.has_expensive_cell_geometry(regular)
+        @test GridInterface.Structured.is_structured_quadrilateral_grid(regular)
+        with_vertices = CR.with_stored_geometry(regular)
+        @test with_vertices isa GridInterface.Structured.GridAndFaceMatrices
+        @test parent(with_vertices) === regular
+        @test !GridInterface.has_expensive_cell_geometry(with_vertices)
+        @test CR.with_stored_geometry(with_vertices) === with_vertices
+        @test all(i -> GridInterface.cell_geometry(with_vertices, i) == GridInterface.cell_geometry(regular, i),
+            1:GridInterface.ncells(regular))
+        @test same(CR.Regridder(cheap_dst, regular), CR.Regridder(cheap_dst, regular; autowrap = false))
+
+        # The same grid on the plane is cheap, so it is not wrapped.
+        flat = cr_grid(GO.Planar(), (0.0:5.0:60.0, -20.0:5.0:30.0))
+        @test CR.with_stored_geometry(flat) === flat
+
+        # A grid with cheap geometry is returned as it is, with no allocation.
+        @test (@inferred CR.with_stored_geometry(cheap_src)) === cheap_src
+        wrap_allocations(cheap_src)
+        @test wrap_allocations(cheap_src) == 0
+
+        # A grid that stores its polygons is not wrapped again, under any other wrapper.
+        @test CR.with_stored_geometry(wrapped) === wrapped
+        with_tree = GridInterface.GridAndTree(wrapped, sweep_tree(wrapped))
+        @test CR.with_stored_geometry(with_tree) === with_tree
+        expensive.reads[] = 0
+        CR.Regridder(cheap_dst, wrapped)
+        @test expensive.reads[] == 0
+    end
+
+    @testset "the wrapped grid is concrete in the assembly kernel" begin
+        wrapped = CR.with_stored_geometry(CountedGrid(cheap_src))
+        @test isconcretetype(typeof(wrapped))
+        @test isconcretetype(eltype(wrapped.geometries))
+        @test (@inferred GridInterface.cell_geometry(wrapped, 1)) === GridInterface.cell_geometry(cheap_src, 1)
+
+        op = CR.task_local_operator(CR.DefaultIntersectionOperator(sphere))
+        style = CR.IntersectionReturnStyle(op)
+        chunk = @inferred CR._assemble_chunk_kernel(style, op, [(1, 1)], wrapped, cheap_dst, Float64)
+        @test chunk.vals isa Vector{Float64}
+    end
 end
 
 @testset "SparseMatrixAssemblyCache" begin

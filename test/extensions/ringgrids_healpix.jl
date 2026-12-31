@@ -18,9 +18,9 @@ leaves(node) = STI.isleaf(node) ? [node] :
 
 sweep_tree(g) = GridInterface.treeify(g; leaf_capacity = GridInterface.ForSweeps())
 
-@testset "HEALPix provider: asgrid" begin
+@testset "HEALPix provider: gridify" begin
     field = rand(HEALPixGrid, 8)               # nlat_half = 8, nside = 4
-    g = ConservativeRegridding.asgrid(field)
+    g = GridInterface.gridify(field)
 
     @test g isa RingGridsExt.HEALPixRingGrid
     @test g.nside == 4
@@ -28,7 +28,7 @@ sweep_tree(g) = GridInterface.treeify(g; leaf_capacity = GridInterface.ForSweeps
     @test nfaces(g) == 12                      # 12 base faces
     @test GOCore.best_manifold(g) == GO.Spherical()
     @test GOCore.best_manifold(field) == GO.Spherical()
-    @test ConservativeRegridding.asgrid(field.grid) isa RingGridsExt.HEALPixRingGrid
+    @test GridInterface.gridify(field.grid) isa RingGridsExt.HEALPixRingGrid
 
     tree = sweep_tree(g)
     @test STI.isspatialtree(typeof(tree))
@@ -38,7 +38,7 @@ end
 @testset "HEALPix provider: any even nlat_half (no power-of-two requirement)" begin
     # Range subdivision needs no nested index, so every (even) nlat_half works.
     for nlat_half in (2, 4, 6, 8, 10, 12, 16)
-        g = ConservativeRegridding.asgrid(rand(HEALPixGrid, nlat_half))
+        g = GridInterface.gridify(rand(HEALPixGrid, nlat_half))
         nside = nlat_half ÷ 2
         @test g isa RingGridsExt.HEALPixRingGrid
         @test g.nside == nside
@@ -121,6 +121,13 @@ end
     R = ConservativeRegridding.Regridder(dst, src)
     @test R isa ConservativeRegridding.Regridder
     @test size(R.intersections) == (length(dst), length(src))
+
+    # The provider computes its corners on every read, so `Regridder` stores them.
+    # The result is the same as reading them from the grid, bit for bit.
+    @test GridInterface.has_expensive_cell_geometry(GridInterface.gridify(src))
+    Rgiven = ConservativeRegridding.Regridder(dst, src; autowrap = false)
+    @test R.intersections == Rgiven.intersections
+    @test R.src_areas == Rgiven.src_areas && R.dst_areas == Rgiven.dst_areas
 
     src_ones = ones(Float64, length(src)); dst_out = zeros(Float64, length(dst))
     ConservativeRegridding.regrid!(dst_out, R, src_ones)

@@ -13,9 +13,9 @@ const RingGridsExt = Base.get_extension(ConservativeRegridding, :ConservativeReg
 # vertices) under GridInterface's generic R-tree.
 const REDUCED_GRIDS = (OctahedralGaussianGrid, OctahedralClenshawGrid, OctaminimalGaussianGrid)
 
-@testset "$G: asgrid + treeify" for G in REDUCED_GRIDS
+@testset "$G: gridify + treeify" for G in REDUCED_GRIDS
     field = rand(G, 6)
-    g = ConservativeRegridding.asgrid(field)
+    g = GridInterface.gridify(field)
     @test g isa RingGridsExt.ReducedRingGrid
     @test ncells(g) == length(field)
     @test GOCore.best_manifold(g) == GO.Spherical()

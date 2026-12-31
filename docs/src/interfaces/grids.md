@@ -1,15 +1,26 @@
 # Grid Interface
 
 ConservativeRegridding regrids [GridInterface](https://github.com/JuliaGeo/GridInterface.jl)
-grids. `Regridder(dst, src)` turns each input into a grid with
-[`asgrid`](@ref) (a GridInterface grid is its own; a corner matrix, axis pair
-or polygon collection becomes one of the shipped grids; the package extensions
-answer for their native objects), builds each grid's tree with
-`GridInterface.treeify(grid; leaf_capacity = ForSweeps())`, sweeps the two
-trees for candidate cell pairs, and clips `cell_geometry(src, i)` against
-`cell_geometry(dst, j)` for every candidate.
+grids. `Regridder(dst, src)` does four things:
 
-To regrid your own grid type, implement GridInterface for it.
+1. It turns each input into a grid.
+2. It builds each grid's tree with
+   `GridInterface.treeify(grid; leaf_capacity = ForSweeps())`.
+3. It sweeps the two trees for candidate cell pairs.
+4. It clips `cell_geometry(src, i)` against `cell_geometry(dst, j)` for every
+   candidate.
+
+An input becomes a grid in one of three ways:
+
+- A GridInterface grid is used as it is.
+- A bare array becomes one of the shipped grids: a matrix of corner points, a
+  matrix or vector of polygons, or an `(x, y)` pair of axis vectors.
+- Any other object goes through `GridInterface.gridify`. The package extensions
+  define it for their native grids and fields.
+
+To regrid your own grid type, implement GridInterface for it. To regrid an
+object that carries a grid, such as a field, give it a `GridInterface.gridify`
+method that returns the grid.
 
 ## The verbs the regridder uses
 
@@ -17,11 +28,12 @@ To regrid your own grid type, implement GridInterface for it.
 import GridInterface
 import GeometryOpsCore as GOCore
 
-struct MyGrid{M<:GOCore.Manifold} <: GridInterface.AbstractGrid
+struct MyGrid{M<:GOCore.Manifold}
     manifold::M   # GOCore.Spherical(), GOCore.Planar(), ...
     ...
 end
 
+GridInterface.isgrid(::MyGrid) = true
 GridInterface.ncells(g::MyGrid) = <number of cells>
 GridInterface.cell_geometry(g::MyGrid, i::Integer) = <polygon of cell i (1-based)>
 GOCore.best_manifold(g::MyGrid) = g.manifold
@@ -33,7 +45,7 @@ GOCore.best_manifold(g::MyGrid) = g.manifold
 | `cell_geometry(grid, i)` | the polygon the clipper sees; spherical grids use `UnitSphericalPoint` vertices, e.g. `GI.Polygon(SA[GI.LinearRing(SA[p1, p2, p3, p4, p1])])` |
 | `best_manifold(grid)` | the manifold the grid stores, which areas and intersections are measured on (areas in the square of its radius unit); both grids must agree, or the manifold is passed as `Regridder(manifold, dst, src)` |
 | `cell_extent(grid, i)` | bounds the cell for the tree: a `SphericalCap`, or an `Extents.Extent` on the plane; default: the geometry's extent |
-| `cellshape(grid)` | picks the clipper: single-ring cells (`ConvexCells()` or `SimpleCells()`) on both sides select the convex-convex Sutherland-Hodgman clip; `GeneralCells()` on either side selects GeometryOps' general clipper |
+| `cellshape(grid)` | chooses the clipping algorithm on the sphere, through [`intersection_algorithm`](@ref): GeometryOps' `OverlayNG` when either grid has `GeneralCells()`, convex-convex Sutherland-Hodgman clipping otherwise. `OverlayNG` is much slower, so declare `ConvexCells()` or `SimpleCells()` when the cells allow it |
 | `treeify(grid; leaf_capacity)` | the tree the sweep walks ([below](@ref "The tree")) |
 
 `dst_areas`/`src_areas` are the `GeometryOps.area` of `cell_geometry` on the
@@ -54,7 +66,7 @@ four traversal questions (`isleaf`, `getchild`, `node_extent`,
 which decides which side of a node pair opens first and sizes the threaded
 frontier. Which tree a grid gets:
 
-- a lattice grid (`GridInterface.Structured.AbstractLatticeGrid`) gets a
+- a lattice grid (one that joins with `@lattice` or `@structured_quadrilateral`) gets a
   quadtree cursor over its index ranges, with
   `leaf_capacity(grid, ForSweeps())` cells per leaf (16 by default);
 - a `Subset` gets its parent's tree restricted to its members
@@ -84,10 +96,13 @@ and a grid with no tree of its own gets an R-tree over the members.
 
 ## Structured grids
 
-For shared-vertex quadrilaterals (one or several faces), subtype
-`GridInterface.Structured.AbstractStructuredGrid` and implement the face
-geometry and seam hooks (`facesize`, `facevertex`, `facecross`, ...): the
-quadtree cursor, extents, neighbours and point location follow. `nfaces`
+For shared-vertex quadrilaterals (one or several faces), write
+`GridInterface.Structured.@structured_quadrilateral MyGrid` after the struct and implement
+the face geometry and seam hooks (`facesize`, `facevertex`, `facecross`, ...).
+The macro defines the quadtree cursor, extents, neighbours and point location
+as methods on `MyGrid`. It also makes the type a grid, so `isgrid` needs no
+method. A grid that writes one of those verbs itself lists it:
+`@structured_quadrilateral MyGrid except = (cellshape,)`. `nfaces`
 defaults to one; `faceindex` and `facecell` default to concatenated
 column-major face numbering. Override those mappings for native field
 ordering, as the ClimaCore, Healpix and RingGrids providers do.
@@ -95,11 +110,27 @@ Custom numbering also declares `facecolumnmajor` false when needed.
 `CellBasedGrid` (a corner matrix), `RegularGrid` (two axis vectors) and the
 Oceananigans providers also implement this shared-vertex contract.
 
-`AbstractLatticeGrid` supplies face-shaped storage and the quadtree cursor.
-Its `ExplicitPolygonGrid` stores a polygon matrix in column-major order;
+A grid that writes `GridInterface.Structured.@lattice MyGrid` instead gets
+face-shaped storage and the quadtree cursor, and defines `cell_geometry` itself.
+`ExplicitPolygonGrid` is such a grid. It stores a polygon matrix in column-major order;
 the polygons define cell geometry and topology independently of their matrix
 positions. Use it for polygon matrices whose adjacent entries may have
 unrelated vertices or whose cells contain holes.
+
+## Storing the polygons
+
+A grid whose polygons are costly to compute says so with
+`GridInterface.has_expensive_cell_geometry(::MyGrid) = true`. `Regridder` then
+wraps the grid so that each cell is computed once:
+
+- A structured quadrilateral grid is wrapped in
+  `GridInterface.Structured.GridAndFaceMatrices`, which stores its vertices.
+- Any grid that is still expensive is wrapped in `GridInterface.GridAndGeometry`,
+  which stores its polygons.
+
+This is the experimental `autowrap` keyword of [`Regridder`](@ref). Pass
+`autowrap = false` to switch it off. The result is the same either way.
+[`intersection_areas`](@ref) never wraps a grid.
 
 ## Supplying a tree
 

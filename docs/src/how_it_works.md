@@ -12,7 +12,7 @@ This guide explains what happens when you create a `Regridder` and use it to reg
 
 ### 1. Input sanitization and tree construction
 
-`dst` and `src` become [GridInterface](interfaces/grids.md) grids through [`asgrid`](@ref): a GridInterface grid is its own; a corner matrix, axis pair or polygon collection becomes one of the shipped grids; the package extensions answer for their native objects. Each grid's tree is then built with `GridInterface.treeify(grid; leaf_capacity = ForSweeps())`.
+`dst` and `src` become [GridInterface](interfaces/grids.md) grids. A GridInterface grid is used as it is. A corner matrix, axis pair or polygon collection becomes one of the shipped grids. Any other object goes through `GridInterface.gridify`, which the package extensions define for their native grids and fields. Each grid's tree is then built with `GridInterface.treeify(grid; leaf_capacity = ForSweeps())`.
 
 The tree is a `SpatialTreeInterface` tree whose leaves emit cell indices. It answers the traversal questions (children, node extents, leaf entries) and the grid answers everything about a cell (`cell_geometry`, `cell_extent`), so `dst_areas`/`src_areas` are the `GeometryOps.area` of exactly the polygons the clipper sees. Which tree a grid gets:
 
@@ -48,10 +48,15 @@ There are many ways to procure this value.  For now, let's use the simplest meth
 Here, we compute the area of intersection between the source and destination cells, which is then used directly as the weight.  Other methods,
 like second-order conservative regridding, bilinear, etc. will use different weight metrics, and some may not even use intersection areas at all.
 
-The list of candidates is split into chunks, and the weights of each chunk are computed in parallel. The clipper follows the
-manifold and the grids' `cellshape` ([`DefaultIntersectionOperator`](@ref)): on the sphere, convex-convex Sutherland-Hodgman when
-both grids have single-ring cells (`ConvexCells()` or `SimpleCells()`), and GeometryOps' general Foster-Hormann clipper when either
-has `GeneralCells()`; on the plane, Foster-Hormann always. Pass `intersection_operator` to override it.
+The list of candidates is split into chunks, and the weights of each chunk are computed in parallel.
+
+`Regridder` chooses the clipping algorithm once, when it is constructed, by calling [`intersection_algorithm`](@ref):
+
+- On the plane, it uses Foster-Hormann clipping.
+- On the sphere, it uses convex-convex Sutherland-Hodgman clipping.
+- On the sphere, when either grid has `GeneralCells()`, it uses GeometryOps' `OverlayNG`. This is much slower, but it handles any cells.
+
+The [`DefaultIntersectionOperator`](@ref) runs that algorithm. Pass `intersection_operator` to use a different operator.
 
 At the end of this, each task returns a vector of `(dst_cell_index, src_cell_index, weight)` tuples.  These are then concatenated together, and 
 assembled into a sparse matrix which is the regridder object.

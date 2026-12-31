@@ -1,6 +1,6 @@
 import GeometryOps as GO
 import GeoInterface as GI
-using GridInterface: cellshape, CellShape, ConvexCells, GeneralCells
+import GeometryOpsCore as GOCore
 
 """
 Error type to capture the polygons that failed to intersect, as well as the initial error thrown.
@@ -16,77 +16,66 @@ function Base.showerror(io::IO, e::DefaultIntersectionFailureError)
     Base.showerror(io, e.e)
 end
 
-"The clipper a [`DefaultIntersectionOperator`](@ref) runs: convex-convex Sutherland-Hodgman or the general Foster-Hormann clipper."
-abstract type ClipKind end
-"Both grids have cells of a few straight edges (`ConvexCells` or `SimpleCells`): convex-convex Sutherland-Hodgman on the sphere."
-struct ConvexClip <: ClipKind end
-"At least one grid has `GeneralCells`: GeometryOps' general clipper."
-struct GeneralClip <: ClipKind end
-
 """
-    DefaultIntersectionOperator(manifold, src, dst)
     DefaultIntersectionOperator(manifold)
+    DefaultIntersectionOperator(algorithm)
 
-Intersection operator that computes the *area* of intersection between a source and a
-destination cell.  This is the operator that [`Regridder`](@ref) uses by default, and it
-produces the standard first-order conservative regridding weights.
+Intersection operator that returns the area of intersection of a source cell and a
+destination cell.  [`Regridder`](@ref) uses it by default.  It produces the standard
+first-order conservative regridding weights.
 
-The clipper follows the manifold and the `cellshape` of the two grids: on `Planar`
-Foster-Hormann clipping; on `Spherical` convex-convex Sutherland-Hodgman when both
-grids declare `ConvexCells` or `SimpleCells` (`DefaultIntersectionOperator(manifold)`
-assumes so; the quadrilateral and HEALPix-like cells of the shipped grids, which the
-convex clip has always measured), and GeometryOps' general Foster-Hormann clipper on
-the sphere when either grid has `GeneralCells`. (The general spherical clipper is not
-used for `SimpleCells`: on coincident cell edges, lat-lon against HEALPix say, it
-returns wrong areas, where the convex clip is exact.) It uses all the defaults of the
-intersection-operator interface ([`OutOfPlaceSingleResult`](@ref) return style,
-`Float64` element type).
+`algorithm` is the GeometryOps clipping algorithm the operator runs:
 
-On `Spherical`, [`task_local_operator`](@ref) hands each assembly task a copy carrying
-a private clipping-buffer cache, reused by repeated builds on that task. Caches must not
-be shared across tasks.
+- `GeometryOps.ConvexConvexSutherlandHodgman(manifold)` clips convex polygons only.
+  It is the fastest.
+- `GeometryOps.FosterHormannClipping(manifold)` clips any polygons, including
+  non-convex ones and ones with holes.  On `Spherical` it can return a wrong area for
+  polygons that share an edge.
+- `GeometryOps.OverlayNG(manifold)` clips any polygons and is exact for polygons that
+  share an edge.  On `Spherical` it is much slower than the other two.
+
+Given a `manifold`, the operator uses Foster-Hormann clipping on `Planar` and
+convex-convex Sutherland-Hodgman clipping on `Spherical`.
+[`intersection_algorithm`](@ref) chooses the algorithm for a pair of grids.
+
+The operator uses the defaults of the intersection-operator interface:
+[`OutOfPlaceSingleResult`](@ref) return style and `Float64` element type.
+
+With Sutherland-Hodgman clipping on `Spherical`, [`task_local_operator`](@ref) gives
+each assembly task a copy of the operator with its own cache of clipping buffers.
+Repeated builds on one task reuse that cache.  Caches must not be shared across tasks.
 """
-struct DefaultIntersectionOperator{M, K <: ClipKind, C}
-    manifold::M
-    kind::K
+struct DefaultIntersectionOperator{A <: GOCore.Algorithm, C}
+    algorithm::A
     cache::C
 end
-DefaultIntersectionOperator(manifold) = DefaultIntersectionOperator(manifold, ConvexClip(), nothing)
-DefaultIntersectionOperator(manifold, src, dst) =
-    DefaultIntersectionOperator(manifold, clip_kind(cellshape(src), cellshape(dst)), nothing)
+DefaultIntersectionOperator(algorithm::GOCore.Algorithm) = DefaultIntersectionOperator(algorithm, nothing)
+DefaultIntersectionOperator(manifold::Planar) =
+    DefaultIntersectionOperator(GO.FosterHormannClipping(manifold))
+DefaultIntersectionOperator(manifold::Spherical) =
+    DefaultIntersectionOperator(GO.ConvexConvexSutherlandHodgman(manifold))
 
-"The [`ClipKind`](@ref) for a pair of cell shapes: the general clipper only when either side has `GeneralCells`."
-clip_kind(::GeneralCells, ::CellShape) = GeneralClip()
-clip_kind(::CellShape, ::GeneralCells) = GeneralClip()
-clip_kind(::GeneralCells, ::GeneralCells) = GeneralClip()
-clip_kind(::CellShape, ::CellShape) = ConvexClip()
-
-function (op::DefaultIntersectionOperator{<: GeometryOps.Planar})(p1, p2)
+function (op::DefaultIntersectionOperator{<: GO.FosterHormannClipping})(p1, p2)
+    alg = op.algorithm
     intersection_polys = #=try; =#
-        GeometryOps.intersection(GO.FosterHormannClipping(GO.Planar()), p1, p2; target = GeoInterface.PolygonTrait())
+        GeometryOps.intersection(alg, p1, p2; target = GeoInterface.PolygonTrait())
     # catch
     #     throw(DefaultIntersectionFailureError(p1, p2, e))
     # end
-    return GeometryOps.area(GO.Planar(), intersection_polys)
+    return GeometryOps.area(alg.manifold, intersection_polys)
 end
 
-function (op::DefaultIntersectionOperator{M, ConvexClip})(p1, p2) where {M <: GeometryOps.Spherical}
-    alg = GeometryOps.ConvexConvexSutherlandHodgman(op.manifold)
+function (op::DefaultIntersectionOperator{<: GO.ConvexConvexSutherlandHodgman})(p1, p2)
     result = #=try; =#
-        _sutherland_hodgman_intersection_area(alg, p1, p2, op.cache)
+        _sutherland_hodgman_intersection_area(op.algorithm, p1, p2, op.cache)
     # catch
     #     throw(DefaultIntersectionFailureError(p1, p2, e))
     # end
     return result
 end
 
-# The general spherical clipper: Foster-Hormann on the sphere, then the area of
-# the result on this manifold (its radius).
-function (op::DefaultIntersectionOperator{M, GeneralClip})(p1, p2) where {M <: GeometryOps.Spherical}
-    intersection_polys = GeometryOps.intersection(
-        GO.FosterHormannClipping(op.manifold), p1, p2; target = GeoInterface.PolygonTrait())
-    return GeometryOps.area(op.manifold, intersection_polys)
-end
+(op::DefaultIntersectionOperator{<: GO.OverlayNG})(p1, p2) =
+    GeometryOps.intersection_area(op.algorithm, p1, p2)
 
 _sutherland_hodgman_intersection_area(alg, p1, p2, ::Nothing) =
     GeometryOps.intersection_area(alg, p1, p2)
@@ -108,7 +97,9 @@ function _task_local_clip_cache(manifold::M) where {M}
     return cache
 end
 
-function task_local_operator(op::DefaultIntersectionOperator{<: GeometryOps.Spherical, ConvexClip})
-    cache = _task_local_clip_cache(op.manifold)
-    return DefaultIntersectionOperator(op.manifold, op.kind, cache)
+function task_local_operator(
+        op::DefaultIntersectionOperator{<: GO.ConvexConvexSutherlandHodgman{<: Spherical}}
+    )
+    cache = _task_local_clip_cache(op.algorithm.manifold)
+    return DefaultIntersectionOperator(op.algorithm, cache)
 end

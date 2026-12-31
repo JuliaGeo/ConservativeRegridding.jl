@@ -416,7 +416,7 @@ end
 
 function se_to_fv_principled(manifold, dst, src; threaded, triangle_quad_degree, kwargs...)
     # the FV side as the grid CR regrids, the SE elements as their provider grid
-    fv = ConservativeRegridding.asgrid(manifold, dst)
+    fv = ConservativeRegridding.input_grid(manifold, dst)
     se = ClimaCoreCubedSphereGrid(src)
     fv_tree = GridInterface.treeify(fv; leaf_capacity = GridInterface.ForSweeps())
     se_tree = GridInterface.treeify(se; leaf_capacity = GridInterface.ForSweeps())
@@ -654,7 +654,7 @@ only partly, its uncovered part counts as zero; elements it does not reach are s
 function fv_to_se_l2_projection(manifold, dst, src;
                                 threaded, triangle_quad_degree, kwargs...)
     se = ClimaCoreCubedSphereGrid(dst)
-    fv = ConservativeRegridding.asgrid(manifold, src)
+    fv = ConservativeRegridding.input_grid(manifold, src)
     se_tree = GridInterface.treeify(se; leaf_capacity = GridInterface.ForSweeps())
     fv_tree = GridInterface.treeify(fv; leaf_capacity = GridInterface.ForSweeps())
 
@@ -715,14 +715,14 @@ end
 
 #####
 ##### GridInterface provider: the elements of a cubed-sphere topology as six
-##### lattice faces of (ne+1)² vertices. A vertex is `coords_for_face`'s
-##### expression evaluated at one lattice point (`Meshes._coordinates` of the
-##### mesh at (ϕ[a], ϕ[b]) on face f, normalised), so nothing is precomputed;
-##### indices are the topology's element numbers (`orderindex`), whatever the
-##### element order (regular or a space-filling curve). The spectral-element
-##### node interface (SE ↔ FV operators above) stays CR's; `asgrid` makes the
-##### provider what `Regridder` regrids a topology, space or field as (the
-##### SE constructors above dispatch on the native space or field first).
+##### lattice faces.  The provider stores the corner points of every face.
+##### Cell indices are the topology's element numbers (`orderindex`), for a
+##### regular order and for a space-filling curve alike.
+#####
+##### The spectral-element node interface (the SE ↔ FV operators above) stays
+##### in this extension.  The SE `Regridder` constructors above dispatch on the
+##### native space or field first.  `GridInterface.gridify` gives this provider
+##### for a topology, space or field in every other case.
 #####
 
 """
@@ -730,57 +730,63 @@ end
     ClimaCoreCubedSphereGrid(space::Spaces.AbstractSpectralElementSpace)
 
 The elements of a cubed-sphere mesh as a six-face structured grid on
-`Spherical(; radius = mesh.domain.radius)`: face `f` is the mesh's panel `f`,
-cell `(i, j)` its element `(i, j, f)`, whose vertices are the mesh coordinates
-at `LinRange(-1, 1, ne + 1)` (the matrix `coords_for_face` builds, one point
-at a time). Indices are `topology.orderindex[i, j, f]`, so a Gilbert-ordered
-topology keeps its element numbers (`facecolumnmajor` is `false` then). The
-twelve panel seams come from the faces' corner vertices at construction.
+`Spherical(; radius = mesh.domain.radius)`.
+
+- Face `f` is panel `f` of the mesh.
+- Cell `(i, j)` of face `f` is element `(i, j, f)` of the mesh.
+- The index of that cell is `topology.orderindex[i, j, f]`, so a topology ordered
+  along a space-filling curve keeps its element numbers.
+
+The grid stores the corner points of all six faces, as [`coords_for_face`](@ref)
+computes them, in one `(ne+1) × (ne+1) × 6` array.  The twelve seams between the
+panels are found from those corners at construction.
 """
-struct ClimaCoreCubedSphereGrid{Msh,O,E,M} <: AbstractStructuredGrid
-    mesh::Msh
-    ne::Int
+struct ClimaCoreCubedSphereGrid{P<:AbstractArray{<:UnitSphericalPoint,3},O,E,M}
+    corners::P                  # corners[a, b, f]: vertex (a, b) of face f
     orderindex::O               # (i, j, f) -> element number
     elemorder::E                # element number -> CartesianIndex(i, j, f)
     manifold::M
-    ϕ::LinRange{Float64,Int}
     columnmajor::Bool
     seams::FaceSeams
 end
+@structured_quadrilateral ClimaCoreCubedSphereGrid except = (chunks(g),)
 function ClimaCoreCubedSphereGrid(topology::Topologies.Topology2D{<:ClimaComms.AbstractCommsContext,<:Meshes.AbstractCubedSphere})
     mesh = topology.mesh
-    ne = mesh.ne
-    g = ClimaCoreCubedSphereGrid(mesh, ne, topology.orderindex, topology.elemorder, GOCore.best_manifold(mesh),
-        LinRange(-1, 1, ne + 1), topology.elemorder isa CartesianIndices, FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
-    return ClimaCoreCubedSphereGrid(mesh, ne, g.orderindex, g.elemorder, g.manifold, g.ϕ, g.columnmajor, FaceSeams(g))
+    corners = stack(coords_for_face(mesh, f) for f in 1:6)
+    columnmajor = topology.elemorder isa CartesianIndices
+    # `FaceSeams` reads the corners through a grid, so build one without seams first.
+    noseams = FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0))
+    g = ClimaCoreCubedSphereGrid(corners, topology.orderindex, topology.elemorder,
+        GOCore.best_manifold(mesh), columnmajor, noseams)
+    return ClimaCoreCubedSphereGrid(corners, g.orderindex, g.elemorder, g.manifold, columnmajor, FaceSeams(g))
 end
 ClimaCoreCubedSphereGrid(space::ClimaCore.Spaces.AbstractSpectralElementSpace) = ClimaCoreCubedSphereGrid(Spaces.topology(space))
 GOCore.best_manifold(g::ClimaCoreCubedSphereGrid) = g.manifold
 nfaces(::ClimaCoreCubedSphereGrid) = 6
-facesize(g::ClimaCoreCubedSphereGrid, f) = (g.ne, g.ne)
-@inline function facevertex(g::ClimaCoreCubedSphereGrid, f, a, b)
-    coord = Meshes._coordinates(g.mesh, g.ϕ[a], g.ϕ[b], f)
-    return normalize(UnitSphericalPoint(coord.x1, coord.x2, coord.x3))
-end
+facesize(g::ClimaCoreCubedSphereGrid, f) = (size(g.corners, 1) - 1, size(g.corners, 2) - 1)
+Base.@propagate_inbounds facevertex(g::ClimaCoreCubedSphereGrid, f, a, b) = g.corners[a, b, f]
 @inline faceindex(g::ClimaCoreCubedSphereGrid, f, i, j) = @inbounds Int(g.orderindex[i, j, f])
 @inline facecell(g::ClimaCoreCubedSphereGrid, k) = (e = @inbounds(g.elemorder[k]); (Int(e[3]), Int(e[1]), Int(e[2])))
 @inline facecross(g::ClimaCoreCubedSphereGrid, f, i, j, s) = seamcross(g.seams, g, f, i, j, s)
 facecolumnmajor(g::ClimaCoreCubedSphereGrid, f) = g.columnmajor
 GridInterface.isglobal(::ClimaCoreCubedSphereGrid) = true
-GridInterface.chunks(g::ClimaCoreCubedSphereGrid) = Structured.TileChunks(g, (16, 16))
+GridInterface.chunks(g::ClimaCoreCubedSphereGrid) = lattice_chunks(g, (16, 16))
 
+# These methods are on types and a function that ConservativeRegridding does not
+# own.  They move to ClimaCore with the provider once GridInterface is released.
 """
-    ConservativeRegridding.asgrid(topology::Topologies.Topology2D)
-    ConservativeRegridding.asgrid(space::Spaces.AbstractSpectralElementSpace)
-    ConservativeRegridding.asgrid(field::Fields.Field)
+    GridInterface.gridify(topology::Topologies.Topology2D)
+    GridInterface.gridify(space::Spaces.AbstractSpectralElementSpace)
+    GridInterface.gridify(field::Fields.Field)
 
-The grid `Regridder` regrids a cubed-sphere topology, space or field as: the
-elements of the topology, [`ClimaCoreCubedSphereGrid`](@ref) (the FV view of
-a spectral-element space; the SE node operators take the space or field itself).
+The GridInterface grid of a cubed-sphere topology, space or field: the elements
+of the topology, as a [`ClimaCoreCubedSphereGrid`](@ref).  This is the
+finite-volume view of a spectral-element space.  The spectral-element node
+operators take the space or field itself.
 """
-ConservativeRegridding.asgrid(topology::Topologies.Topology2D{<:ClimaComms.AbstractCommsContext,<:Meshes.AbstractCubedSphere}) =
+GridInterface.gridify(topology::Topologies.Topology2D{<:ClimaComms.AbstractCommsContext,<:Meshes.AbstractCubedSphere}) =
     ClimaCoreCubedSphereGrid(topology)
-ConservativeRegridding.asgrid(space::ClimaCore.Spaces.AbstractSpectralElementSpace) = ClimaCoreCubedSphereGrid(space)
-ConservativeRegridding.asgrid(field::ClimaCore.Fields.Field) = ClimaCoreCubedSphereGrid(getfield(field, :space))
+GridInterface.gridify(space::ClimaCore.Spaces.AbstractSpectralElementSpace) = ClimaCoreCubedSphereGrid(space)
+GridInterface.gridify(field::ClimaCore.Fields.Field) = ClimaCoreCubedSphereGrid(getfield(field, :space))
 
 end

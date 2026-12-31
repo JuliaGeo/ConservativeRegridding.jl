@@ -14,9 +14,10 @@ using GeometryOpsCore: booltype, BoolsAsTypes, True, False, istrue
 using GeometryOpsCore: Manifold, Planar, Spherical, best_manifold
 
 # The engine takes GridInterface grids: `treeify` gives the tree, the hot loop
-# reads `cell_geometry`, areas are the `GeometryOps.area` of those geometries, the clipper from `cellshape`.
+# reads `cell_geometry`, areas are the `GeometryOps.area` of those geometries.
 using GridInterface
 using GridInterface.Trees: ForSweeps
+import GridInterface: PolygonVectorGrid
 import GridInterface.Structured: CellBasedGrid, RegularGrid, ExplicitPolygonGrid
 
 using SciMLPublic: @public
@@ -32,11 +33,10 @@ using .WeightedDualDepthFirstSearch
 include("utils/MultithreadedDualDepthFirstSearch.jl")
 using .MultithreadedDualDepthFirstSearch
 
-# `asgrid`: what `Regridder` makes of its inputs; the grids CR builds for bare
-# corner matrices, axis pairs and polygon vectors.
+# What `Regridder` makes of its inputs: `GridInterface.gridify`, and the grids
+# built for bare corner matrices, axis pairs and polygon collections.
 include("grids.jl")
-export asgrid, PolygonVectorGrid
-export ExplicitPolygonGrid, CellBasedGrid, RegularGrid
+export PolygonVectorGrid, ExplicitPolygonGrid, CellBasedGrid, RegularGrid
 
 # The periodic and pole seams shared by the extensions' one-face grids.
 include("utils/lattice_seams.jl")
@@ -57,6 +57,7 @@ include("regridder/intersection_operators/intersection_grid_operator.jl")
 @public AbstractDimensionalSlicer, NDSliceLoop, slice_views, extract_source_arraylike, extract_dest_arraylike
 # Intersection-operator assembly interface (operators can plug into `intersection_areas`)
 @public intersection_areas, candidate_pairs, SparseMatrixAssemblyCache, DefaultIntersectionOperator, IntersectionGridOperator
+@public intersection_algorithm
 @public IntersectionReturnStyle, OutOfPlaceSingleResult, InPlace
 # Deterministic weight-guided traversal.
 @public weighted_dual_depth_first_search

@@ -2,49 +2,36 @@ import GeoInterface as GI
 import GeometryOpsCore as GOCore
 using UnitSphericalGeometryCore: UnitSphericalPoint
 
+# `Regridder` input handling. `GridInterface.gridify` turns a grid, a field or a
+# native grid object into a GridInterface grid. The bare arrays below carry no
+# manifold, so they are built here, on the manifold `Regridder` computes on.
+
 """
-    asgrid(x) -> GridInterface grid
-    asgrid(manifold, x)
+    input_grid(manifold, x) -> GridInterface grid
 
-The grid [`Regridder`](@ref) regrids for an input `x`: a GridInterface grid is
-its own; a bare corner matrix, axis pair or polygon collection becomes one of
-CR's own grids (`CellBasedGrid`, `RegularGrid`, `ExplicitPolygonGrid`,
-[`PolygonVectorGrid`](@ref)); the package extensions define it for their
-native objects (an Oceananigans grid or field, a ClimaCore cubed-sphere
-topology, space or field, a `Healpix.HealpixMap`, a RingGrids grid or field),
-returning their GridInterface providers.
+The grid [`Regridder`](@ref) regrids for an input `x`. Private.
 
-The manifold form builds CR's own grids on `manifold` (the two-argument
-`Regridder` guesses it from the input: `UnitSphericalPoint` corners or
-vertices mean `Spherical()`, anything else `Planar()`); for every other
-input it is `asgrid(x)`.
+- A bare array becomes one of the shipped grids, built on `manifold`:
+    - an `AbstractMatrix` of points is the `(n+1) × (m+1)` corners of an `n × m`
+      lattice, `CellBasedGrid(manifold, points)`;
+    - an `AbstractMatrix` of polygons is `ExplicitPolygonGrid(manifold, polygons)`;
+    - an `(x, y)` pair of axis vectors is `RegularGrid(manifold, x, y)`;
+    - an `AbstractVector` of polygons is `PolygonVectorGrid(manifold, polygons)`.
+- Anything else is `GridInterface.gridify(x)`, which ignores `manifold`.
 
-- `AbstractMatrix` of points: the `(n+1) × (m+1)` corners of an `n × m` lattice,
-  `CellBasedGrid(manifold, points)` (periodic and collapsed seams detected by
-  tolerance; build the grid yourself to declare them);
-- `AbstractMatrix` of polygons: `ExplicitPolygonGrid(manifold, polygons)`;
-- `(x, y)` axis vectors: `RegularGrid(manifold, x, y)`;
-- `AbstractVector` of polygons: `PolygonVectorGrid(manifold, polygons)`.
+`CellBasedGrid` detects periodic and collapsed seams by tolerance. Build the
+grid yourself to declare them.
 """
-asgrid(x) = x
-asgrid(::Manifold, x) = asgrid(x)
-# A bare matrix or vector is only CR's when it holds polygons (or corner points):
-# a native array type an extension answers for (a `HealpixMap` is a vector) goes
-# to that extension's one-argument method, anything else is an error.
-asgrid(x::AbstractMatrix) = _isbare(x) ? asgrid(_guess_manifold(x), x) : _notagrid(x)
-asgrid(m::Manifold, cells::AbstractMatrix) =
+input_grid(::Manifold, x) = GridInterface.gridify(x)
+# A matrix or vector is a bare input only when it holds polygons or corner
+# points. A native array type (a `HealpixMap` is a vector) goes to `gridify`.
+input_grid(m::Manifold, cells::AbstractMatrix) =
     _ispolygons(cells) ? ExplicitPolygonGrid(m, cells) :
-    _ispoints(cells) ? CellBasedGrid(m, cells) : asgrid(cells)
-asgrid(axes::NTuple{2,AbstractVector{<:Real}}) = asgrid(Planar(), axes)
-asgrid(m::Manifold, axes::NTuple{2,AbstractVector{<:Real}}) = RegularGrid(m, axes[1], axes[2])
-asgrid(x::AbstractVector) = _ispolygons(x) ? asgrid(_guess_manifold(x), x) : _notagrid(x)
-asgrid(m::Manifold, polygons::AbstractVector) =
-    _ispolygons(polygons) ? PolygonVectorGrid(m, polygons) : asgrid(polygons)
+    _ispoints(cells) ? CellBasedGrid(m, cells) : GridInterface.gridify(cells)
+input_grid(m::Manifold, axes::NTuple{2,AbstractVector{<:Real}}) = RegularGrid(m, axes[1], axes[2])
+input_grid(m::Manifold, polygons::AbstractVector) =
+    _ispolygons(polygons) ? PolygonVectorGrid(m, polygons) : GridInterface.gridify(polygons)
 
-_notagrid(x) = throw(ArgumentError(
-    "cannot regrid a $(typeof(x)): pass a GridInterface grid, a matrix of corner points or " *
-    "polygons, a vector of polygons, an `(x, y)` axis pair, or a native object a loaded " *
-    "ConservativeRegridding extension answers for"))
 _ispolygons(x) = !isempty(x) && GI.trait(first(x)) isa Union{GI.PolygonTrait,GI.MultiPolygonTrait}
 _ispoints(x) = !isempty(x) && GI.trait(first(x)) isa GI.PointTrait
 _isbare(x) = _ispolygons(x) || _ispoints(x)
@@ -64,34 +51,24 @@ function _guess_manifold(x)
     return _isunitspherical(first_cell) ? Spherical() : Planar()
 end
 
-# The manifold the two-argument `Regridder` computes on for a bare input: CR's
-# guess for corner matrices, axis pairs and polygon collections, `best_manifold`
-# (the grid's own, or an extension's answer for a native object) otherwise.
-input_manifold(x) = best_manifold(x)
-input_manifold(x::AbstractMatrix) = _isbare(x) ? _guess_manifold(x) : best_manifold(x)
-input_manifold(x::AbstractVector) = _ispolygons(x) ? _guess_manifold(x) : best_manifold(x)
+"""
+    input_manifold(x) -> Manifold
+
+The manifold the two-argument [`Regridder`](@ref) computes on for an input `x`.
+Private.
+
+- A bare array of points or polygons: `Spherical()` when the points are
+  `UnitSphericalPoint`s, `Planar()` otherwise.
+- An `(x, y)` axis pair: `Planar()`.
+- An object with a `best_manifold` method: `best_manifold(x)`.
+- Any other object: the manifold of its grid, `best_manifold(GridInterface.gridify(x))`.
+  A native grid or field therefore only has to define `gridify`.
+"""
+input_manifold(x) = declared_manifold(x)
+input_manifold(x::AbstractMatrix) = _isbare(x) ? _guess_manifold(x) : declared_manifold(x)
+input_manifold(x::AbstractVector) = _ispolygons(x) ? _guess_manifold(x) : declared_manifold(x)
 input_manifold(::NTuple{2,AbstractVector{<:Real}}) = Planar()
 
-"""
-    PolygonVectorGrid(manifold, polygons::AbstractVector)
-
-A vector of polygons as a GridInterface grid: cell `i` is `polygons[i]`
-(`GeneralCells`, so every verb comes from the geometry), on `manifold`
-(`UnitSphericalPoint` vertices on `Spherical()`). Its tree is GridInterface's
-generic STR R-tree over the cell extents, built on each `treeify`; wrap the
-grid in `GridInterface.GridAndTree` to reuse one tree, or
-pair it with any SpatialTreeInterface tree over the same indices (an
-`STRtree` of the polygons).
-"""
-struct PolygonVectorGrid{M<:Manifold,V<:AbstractVector} <: GridInterface.AbstractGrid
-    manifold::M
-    polygons::V
-end
-PolygonVectorGrid(polygons::AbstractVector) = PolygonVectorGrid(_guess_manifold(polygons), polygons)
-GridInterface.ncells(g::PolygonVectorGrid) = length(g.polygons)
-GOCore.best_manifold(g::PolygonVectorGrid) = g.manifold
-GridInterface.cellshape(::PolygonVectorGrid) = GridInterface.GeneralCells()
-GridInterface.cell_geometry(g::PolygonVectorGrid, i::Integer) = g.polygons[i]
-GridInterface.has_expensive_cell_geometry(::PolygonVectorGrid) = false
-Base.show(io::IO, g::PolygonVectorGrid) =
-    print(io, "PolygonVectorGrid(", length(g.polygons), " polygons on ", g.manifold, ")")
+# The object is asked first, so that its grid is not built only to read the manifold.
+declared_manifold(x) =
+    hasmethod(best_manifold, Tuple{typeof(x)}) ? best_manifold(x) : best_manifold(GridInterface.gridify(x))

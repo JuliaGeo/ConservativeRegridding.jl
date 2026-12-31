@@ -275,7 +275,7 @@ end
     Nq = Quadratures.degrees_of_freedom(Spaces.quadrature_style(space))
     ij_linear_ind = LinearIndices((Base.OneTo(Nq), Base.OneTo(Nq)))
     manifold = GO.Spherical()
-    se_grid = ConservativeRegridding.asgrid(space)
+    se_grid = GridInterface.gridify(space)
     # A cube-corner element (most distorted) and an element at the center of a face.
     for elem_idx in (1, 8 + 7 * 16)
         poly = GridInterface.cell_geometry(se_grid, elem_idx)

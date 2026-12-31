@@ -81,7 +81,7 @@ end
 ##### emits, (x+1, y+1), (x, y+1), (x, y), (x+1, y); for a power-of-two nside the
 ##### values are bit-identical to `boundariesRing`'s `(xc ± dc, yc ± dc)`.
 ##### Indices are the map's own pixel numbers (nested or ring, 1-based); the
-##### tree is the derived face quadtree. `asgrid` makes it what `Regridder` regrids.
+##### tree is the derived face quadtree. `GridInterface.gridify` returns it for a map.
 #####
 
 """
@@ -93,10 +93,11 @@ The pixels of a HEALPix map of order `O` (`Healpix.NestedOrder` or
 is pixel `k` of the map's order. Pixel corners are `boundariesRing`'s
 (curved edges, `CurvedEdges`), indices through `xyf2pixNest`/`xyf2pixRing`.
 """
-struct HealpixMapGrid{O<:Healpix.Order} <: AbstractStructuredGrid
+struct HealpixMapGrid{O<:Healpix.Order}
     res::Healpix.Resolution
     seams::FaceSeams
 end
+@structured_quadrilateral HealpixMapGrid except = (cellshape, has_analytic_location, cellat)
 function HealpixMapGrid{O}(res::Healpix.Resolution) where {O<:Healpix.Order}
     g = HealpixMapGrid{O}(res, FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
     return HealpixMapGrid{O}(res, FaceSeams(g))
@@ -121,6 +122,8 @@ facecolumnmajor(::HealpixMapGrid, f) = false
 GridInterface.isglobal(::HealpixMapGrid) = true
 GridInterface.edgekind(::HealpixMapGrid) = GridInterface.CurvedEdges()
 GridInterface.cellshape(::HealpixMapGrid) = GridInterface.SimpleCells()
+# Every read computes the four corners from the closed form.
+GridInterface.has_expensive_cell_geometry(::HealpixMapGrid) = true
 GridInterface.has_analytic_location(::HealpixMapGrid) = true
 # Healpix.jl's own point location, checked against the geodesic ring (the
 # pixel's curved edges and the ring differ near the edges), else the tree.
@@ -132,11 +135,14 @@ function GridInterface.cellat(g::HealpixMapGrid{O}, p) where {O}
     return GridInterface.fallback_cellat(GO.Spherical(), g, p)
 end
 
+# This method is on a type and a function that ConservativeRegridding does not
+# own. It moves to Healpix.jl with the rest of this provider once GridInterface
+# is released.
 """
-    ConservativeRegridding.asgrid(map::Healpix.HealpixMap)
+    GridInterface.gridify(map::Healpix.HealpixMap)
 
-The grid `Regridder` regrids for a HEALPix map: its [`HealpixMapGrid`](@ref).
+The GridInterface grid of a HEALPix map: its [`HealpixMapGrid`](@ref).
 """
-ConservativeRegridding.asgrid(map::Healpix.HealpixMap) = HealpixMapGrid(map)
+GridInterface.gridify(map::Healpix.HealpixMap) = HealpixMapGrid(map)
 
 end
