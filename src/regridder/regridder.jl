@@ -136,10 +136,10 @@ function Regridder(
     end
 
     # Every cell is read once per candidate pair and once more for its area.
-    dst = autowrap ? cached_cells(dst_grid) : dst_grid
-    src = autowrap ? cached_cells(src_grid) : src_grid
-    dst_tree = autowrap ? cached_tree(dst) : treeify(dst; leaf_capacity = ForSweeps())
-    src_tree = autowrap ? cached_tree(src) : treeify(src; leaf_capacity = ForSweeps())
+    dst = autowrap ? cached_grid(dst_grid) : dst_grid
+    src = autowrap ? cached_grid(src_grid) : src_grid
+    dst_tree = treeify(dst; leaf_capacity = ForSweeps())
+    src_tree = treeify(src; leaf_capacity = ForSweeps())
 
     _threaded = booltype(threaded)
 
@@ -171,14 +171,15 @@ function Regridder(
     return regridder
 end
 
-# What the clipping and the areas read: `grid` with its cells held, or `grid` itself where
-# reading a cell is cheap.
-cached_cells(grid) = GridAndCache(grid, cell_geometry)
+# `grid` with what is read many times held beside it: for the clipping the cells, where they
+# are expensive, and for the dual walk the tree with its extents.
+cached_grid(grid) = hold_tree(GridAndCache(grid, cell_geometry))
 
-# What the dual walk reads: the tree of `grid` with its node extents held. The cell extents
-# are held only for a tree whose leaves read them. An R-tree stores its own.
-cached_tree(grid) = treeify(has_cell_extent_leaves(grid) ?
-    GridAndCache(grid, cell_extent, treeify => ForSweeps()) : GridAndCache(grid, treeify => ForSweeps()))
+# The cell extents are held only for a tree whose leaves read them. An R-tree stores its own.
+# This is a call of its own because the extents of a spherical `RegularGrid` take about 1.5
+# times as long to compute when it is inlined where the vertices are stored.
+@noinline hold_tree(grid) = has_cell_extent_leaves(grid) ?
+    GridAndCache(grid, cell_extent, treeify => ForSweeps()) : GridAndCache(grid, treeify => ForSweeps())
 
 """
     intersection_algorithm(manifold, src, dst) -> GeometryOps algorithm

@@ -133,7 +133,7 @@ end
 
     # The provider answers `cell_boundary` itself, so its rings are stored and not the
     # lattice vertices.
-    stored = ConservativeRegridding.cached_cells(GridInterface.gridify(src))
+    stored = ConservativeRegridding.cached_grid(GridInterface.gridify(src))
     @test stored isa GridInterface.GridAndCache && haskey(stored.entries, :cell_boundary) && !haskey(stored.entries, :facevertex)
     @test !GridInterface.has_expensive_cell_geometry(stored)
 

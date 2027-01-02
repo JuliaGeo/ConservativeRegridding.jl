@@ -124,14 +124,12 @@ unrelated vertices or whose cells contain holes.
 ## Storing what the sweep reads
 
 The sweep reads the same extents and polygons many times. `Regridder` holds them
-beside the grid while it builds the weights, the cells for the clipping and the tree
-for the sweep:
+beside the grid while it builds the weights:
 
 ```julia
 using GridInterface.Caches
 using GridInterface: cell_geometry, cell_extent, treeify
-cells = GridAndCache(grid, cell_geometry)
-tree = treeify(GridAndCache(cells, cell_extent, treeify => GridInterface.ForSweeps()))
+GridAndCache(grid, cell_geometry, cell_extent, treeify => GridInterface.ForSweeps())
 ```
 
 - The extent of every cell is stored where it is costly
