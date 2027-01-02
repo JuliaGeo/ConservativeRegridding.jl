@@ -1,8 +1,8 @@
 import GeometryOps as GO
 import GeometryOpsCore as GOCore
 import GeoInterface as GI
-using GridInterface: cellshape, CellShape, GeneralCells, has_expensive_cell_geometry, GridAndGeometry
-using GridInterface.Structured: is_structured_quadrilateral_grid, GridAndFaceMatrices
+using GridInterface: cellshape, CellShape, GeneralCells
+using GridInterface.Caches: GridAndCache
 
 const DEFAULT_MANIFOLD = GeometryOps.Planar()
 const DEFAULT_FLOATTYPE = Float64
@@ -91,10 +91,9 @@ Keywords:
 - `threaded`: search and assemble on several tasks.
 - `autowrap`: experimental.  When `true`, a grid whose
   `GridInterface.has_expensive_cell_geometry` is `true` is wrapped so that each cell
-  is computed once.  A structured quadrilateral grid is wrapped in
-  `GridInterface.Structured.GridAndFaceMatrices`, which stores its vertices.  Any grid
-  that is still expensive is wrapped in `GridInterface.GridAndGeometry`, which stores
-  its polygons.  That costs memory in proportion to the number of cells and does not
+  is computed once, with `GridInterface.GridAndCache(grid, cell_geometry)`.  That
+  holds the vertices of a structured quadrilateral grid, and the rings or the polygons
+  of any other grid.  It costs memory in proportion to the number of cells and does not
   change the result.  Pass `false` to read every polygon from the grid each time.
 - `npartitions`, `progress`, `cache`: passed to [`intersection_areas`](@ref).
 
@@ -172,14 +171,7 @@ function Regridder(
 end
 
 # `grid` wrapped so that reading a polygon is cheap, or `grid` itself when it already is.
-# A structured quadrilateral grid gets its vertices stored.  A grid that is still
-# expensive after that gets its polygons stored.
-function with_stored_geometry(grid)
-    if has_expensive_cell_geometry(grid) && is_structured_quadrilateral_grid(grid)
-        grid = GridAndFaceMatrices(grid)
-    end
-    return has_expensive_cell_geometry(grid) ? GridAndGeometry(grid) : grid
-end
+with_stored_geometry(grid) = GridAndCache(grid, cell_geometry)
 
 """
     intersection_algorithm(manifold, src, dst) -> GeometryOps algorithm
