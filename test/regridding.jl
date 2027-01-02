@@ -256,13 +256,12 @@ GeometryOpsCore.best_manifold(g::CountedGrid) = GeometryOpsCore.best_manifold(g.
 GridInterface.cellshape(g::CountedGrid) = GridInterface.cellshape(g.grid)
 GridInterface.cell_extent(g::CountedGrid, i::Integer) = GridInterface.cell_extent(g.grid, i)
 GridInterface.has_expensive_cell_geometry(::CountedGrid) = true
+const COUNTED_DERIVED = filter(!in((GridInterface.cell_geometry, GridInterface.cell_extent)), GridInterface.DERIVED_VERBS)
+GridInterface.derivedverbs(::CountedGrid) = COUNTED_DERIVED
 function GridInterface.cell_geometry(g::CountedGrid, i::Integer)
     Threads.atomic_add!(g.reads, 1)
     return GridInterface.cell_geometry(g.grid, i)
 end
-
-# Measured behind a function barrier, so the test's own dynamic call is not counted.
-wrap_allocations(grid) = @allocated ConservativeRegridding.with_stored_geometry(grid)
 
 @testset "autowrap stores expensive cell geometry" begin
     CR = ConservativeRegridding
@@ -317,46 +316,48 @@ wrap_allocations(grid) = @allocated ConservativeRegridding.with_stored_geometry(
         # An expensive grid that is not a structured quadrilateral grid gets its polygons stored.
         expensive = CountedGrid(cheap_src)
         @test !GridInterface.Structured.is_structured_quadrilateral_grid(expensive)
-        wrapped = CR.with_stored_geometry(expensive)
-        @test wrapped isa GridInterface.GridAndGeometry
+        wrapped = CR.cached_grid(expensive)
+        @test wrapped isa GridInterface.GridAndCache && haskey(wrapped.entries, :cell_geometry)
         @test parent(wrapped) === expensive
         @test !GridInterface.has_expensive_cell_geometry(wrapped)
 
-        # An expensive structured quadrilateral grid gets its vertices stored, and nothing more.
+        # An expensive structured quadrilateral grid gets its vertices stored and not its polygons.
         regular = cr_grid(sphere, (0.0:5.0:60.0, -20.0:5.0:30.0))
         @test GridInterface.has_expensive_cell_geometry(regular)
         @test GridInterface.Structured.is_structured_quadrilateral_grid(regular)
-        with_vertices = CR.with_stored_geometry(regular)
-        @test with_vertices isa GridInterface.Structured.GridAndFaceMatrices
+        with_vertices = CR.cached_grid(regular)
+        @test with_vertices isa GridInterface.GridAndCache && haskey(with_vertices.entries, :facevertex)
+        @test !haskey(with_vertices.entries, :cell_geometry)
         @test parent(with_vertices) === regular
         @test !GridInterface.has_expensive_cell_geometry(with_vertices)
-        @test CR.with_stored_geometry(with_vertices) === with_vertices
+        @test CR.cached_grid(with_vertices) === with_vertices
         @test all(i -> GridInterface.cell_geometry(with_vertices, i) == GridInterface.cell_geometry(regular, i),
             1:GridInterface.ncells(regular))
         @test same(CR.Regridder(cheap_dst, regular), CR.Regridder(cheap_dst, regular; autowrap = false))
 
-        # The same grid on the plane is cheap, so it is not wrapped.
+        # A grid with cheap geometry gets its cell extents and its tree held, and no cells.
         flat = cr_grid(GO.Planar(), (0.0:5.0:60.0, -20.0:5.0:30.0))
-        @test CR.with_stored_geometry(flat) === flat
-
-        # A grid with cheap geometry is returned as it is, with no allocation.
-        @test (@inferred CR.with_stored_geometry(cheap_src)) === cheap_src
-        wrap_allocations(cheap_src)
-        @test wrap_allocations(cheap_src) == 0
+        for cheap in (flat, cheap_src)
+            held = @inferred CR.cached_grid(cheap)
+            @test Set(keys(held.entries)) == Set((:cell_extent, :treeify, :grid_extent))
+            @test parent(held) === cheap
+        end
 
         # A grid that stores its polygons is not wrapped again, under any other wrapper.
-        @test CR.with_stored_geometry(wrapped) === wrapped
-        with_tree = GridInterface.GridAndTree(wrapped, sweep_tree(wrapped))
-        @test CR.with_stored_geometry(with_tree) === with_tree
+        @test CR.cached_grid(wrapped) === wrapped
+        with_tree = GridInterface.GridAndCache(wrapped, GridInterface.treeify => GridInterface.Given(sweep_tree(wrapped)))
+        @test CR.cached_grid(with_tree) === with_tree
+        given = GridInterface.GridAndCache(cheap_src, GridInterface.treeify => GridInterface.Given(sweep_tree(cheap_src)))
+        @test GridInterface.treeify(CR.cached_grid(given)) === GridInterface.treeify(given)
         expensive.reads[] = 0
         CR.Regridder(cheap_dst, wrapped)
         @test expensive.reads[] == 0
     end
 
     @testset "the wrapped grid is concrete in the assembly kernel" begin
-        wrapped = CR.with_stored_geometry(CountedGrid(cheap_src))
+        wrapped = CR.cached_grid(CountedGrid(cheap_src))
         @test isconcretetype(typeof(wrapped))
-        @test isconcretetype(eltype(wrapped.geometries))
+        @test isconcretetype(eltype(wrapped.entries.cell_geometry))
         @test (@inferred GridInterface.cell_geometry(wrapped, 1)) === GridInterface.cell_geometry(cheap_src, 1)
 
         op = CR.task_local_operator(CR.DefaultIntersectionOperator(sphere))

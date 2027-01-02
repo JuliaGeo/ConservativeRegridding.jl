@@ -71,7 +71,7 @@ frontier. Which tree a grid gets:
   `leaf_capacity(grid, ForSweeps())` cells per leaf (16 by default);
 - a `Subset` gets its parent's tree restricted to its members
   ([below](@ref "Restricting a grid"));
-- a `GridAndTree` answers its stored tree;
+- a `GridAndCache` that holds a tree answers that tree;
 - any other grid gets an STR R-tree over its cell extents, built on each call.
 
 A tree whose `node_extent` computes an extent rather than reading a stored one
@@ -117,16 +117,35 @@ the polygons define cell geometry and topology independently of their matrix
 positions. Use it for polygon matrices whose adjacent entries may have
 unrelated vertices or whose cells contain holes.
 
-## Storing the polygons
+## Storing what the sweep reads
 
-A grid whose polygons are costly to compute says so with
-`GridInterface.has_expensive_cell_geometry(::MyGrid) = true`. `Regridder` then
-wraps the grid so that each cell is computed once:
+The sweep reads the same extents and polygons many times. `Regridder` holds them
+beside the grid while it builds the weights:
 
-- A structured quadrilateral grid is wrapped in
-  `GridInterface.Structured.GridAndFaceMatrices`, which stores its vertices.
-- Any grid that is still expensive is wrapped in `GridInterface.GridAndGeometry`,
-  which stores its polygons.
+```julia
+using GridInterface.Caches
+using GridInterface: cell_geometry, cell_extent, treeify
+GridAndCache(grid, cell_geometry, cell_extent, treeify => GridInterface.ForSweeps())
+```
+
+- The extent of every cell is stored. A tree that computes its node extents keeps
+  each one from its first visit.
+- The cells are stored only for a grid whose polygons are costly to compute. It says
+  so with `GridInterface.has_expensive_cell_geometry(::MyGrid) = true`.
+- A structured quadrilateral grid then stores its vertices. Any other grid whose
+  polygons GridInterface makes from `cell_boundary` stores the rings, and the rest
+  store the polygons.
+
+Say which verbs your grid leaves to GridInterface, so that they read what is held:
+
+```julia
+using GridInterface.Caches: DERIVED_VERBS
+GridInterface.derivedverbs(::MyGrid) = filter(!=(GridInterface.cell_geometry), DERIVED_VERBS)
+```
+
+Leave out each verb that your type has a method for. Without `derivedverbs` the
+weights are the same, but the tree is built from the grid and computes the
+polygons and extents again.
 
 This is the experimental `autowrap` keyword of [`Regridder`](@ref). Pass
 `autowrap = false` to switch it off. The result is the same either way.
@@ -134,7 +153,12 @@ This is the experimental `autowrap` keyword of [`Regridder`](@ref). Pass
 
 ## Supplying a tree
 
-Wrap a grid with a tree you already have in `GridInterface.GridAndTree(grid, tree)`:
+Pair a grid with a tree you already have:
+
+```julia
+GridInterface.GridAndCache(grid, GridInterface.treeify => GridInterface.Given(tree))
+```
+
 `treeify` then answers that tree. Any `SpatialTreeInterface` tree whose leaves
 emit the grid's cell indices works (an `STRtree` of the polygons, say).
 

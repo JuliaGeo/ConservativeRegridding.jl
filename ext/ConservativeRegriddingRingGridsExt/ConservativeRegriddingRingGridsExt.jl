@@ -12,6 +12,7 @@ import StaticArrays: SA, SVector
 
 import GridInterface
 using GridInterface: UnitSphericalPoint
+using GridInterface.Caches: DERIVED_VERBS
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
     facecolumnmajor, has_faceaxes, faceaxes, facecoords, faceperiod, FaceSeams, seamcross
@@ -19,6 +20,7 @@ import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facece
 
 best_manifold(grid::RingGrids.AbstractGrid) = Spherical()
 best_manifold(field::RingGrids.AbstractField) = best_manifold(field.grid)
+ConservativeRegridding.declared_manifold(x::Union{RingGrids.AbstractGrid, RingGrids.AbstractField}) = best_manifold(x)
 
 # OctaHEALPix closed forms: ring-order <-> (ring, quadrant, index) <-> (r, c) and cell corners.
 include("octahealpix.jl")

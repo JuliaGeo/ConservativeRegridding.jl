@@ -37,6 +37,7 @@ struct FullRingGrid
     corners::Matrix{UnitSphericalPoint{Float64}}    # corners[a, b]: vertex (a, b), b south to north
 end
 @structured_quadrilateral FullRingGrid except = (maxneighbors(g, ::Vertex),)
+GridInterface.derivedverbs(::FullRingGrid) = DERIVED_VERBS
 function FullRingGrid(grid::RingGrids.AbstractFullGrid)
     latd = RingGrids.get_latd(grid); lond = RingGrids.get_lond(grid)
     nlat = length(latd); nlon = length(lond)
@@ -82,6 +83,7 @@ struct HEALPixRingGrid
     seams::FaceSeams
 end
 @structured_quadrilateral HEALPixRingGrid except = (cellshape,)
+GridInterface.derivedverbs(::HEALPixRingGrid) = DERIVED_VERBS
 function HEALPixRingGrid(nside::Integer)
     g = HEALPixRingGrid(Int(nside), FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
     return HEALPixRingGrid(Int(nside), FaceSeams(g))
@@ -120,6 +122,8 @@ struct OctaHEALPixRingGrid
     seams::FaceSeams
 end
 @structured_quadrilateral OctaHEALPixRingGrid except = (cellshape, cell_boundary, cell_corners)
+const _OCTAHEALPIX_DERIVED = filter(!=(GridInterface.cell_corners), DERIVED_VERBS)
+GridInterface.derivedverbs(::OctaHEALPixRingGrid) = _OCTAHEALPIX_DERIVED
 function OctaHEALPixRingGrid(nside::Integer)
     g = OctaHEALPixRingGrid(Int(nside), FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
     return OctaHEALPixRingGrid(Int(nside), FaceSeams(g))
@@ -168,6 +172,7 @@ struct ReducedRingGrid
     rings::Vector{SVector{4,UnitSphericalPoint{Float64}}}     # E, N, W, S (CCW)
 end
 GridInterface.isgrid(::ReducedRingGrid) = true
+GridInterface.derivedverbs(::ReducedRingGrid) = DERIVED_VERBS
 function ReducedRingGrid(grid::RingGrids.AbstractGrid)
     E, S, W, N = RingGrids.get_vertices(typeof(grid), grid.nlat_half)
     f = GO.UnitSphereFromGeographic()

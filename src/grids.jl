@@ -60,7 +60,6 @@ Private.
 - A bare array of points or polygons: `Spherical()` when the points are
   `UnitSphericalPoint`s, `Planar()` otherwise.
 - An `(x, y)` axis pair: `Planar()`.
-- An object with a `best_manifold` method: `best_manifold(x)`.
 - Any other object: the manifold of its grid, `best_manifold(GridInterface.gridify(x))`.
   A native grid or field therefore only has to define `gridify`.
 """
@@ -69,6 +68,6 @@ input_manifold(x::AbstractMatrix) = _isbare(x) ? _guess_manifold(x) : declared_m
 input_manifold(x::AbstractVector) = _ispolygons(x) ? _guess_manifold(x) : declared_manifold(x)
 input_manifold(::NTuple{2,AbstractVector{<:Real}}) = Planar()
 
-# The object is asked first, so that its grid is not built only to read the manifold.
-declared_manifold(x) =
-    hasmethod(best_manifold, Tuple{typeof(x)}) ? best_manifold(x) : best_manifold(GridInterface.gridify(x))
+# This builds the grid of `x`. An extension adds `declared_manifold(x::Native) = best_manifold(x)`
+# for a native type that knows its manifold, so that its grid is not built only to read it.
+declared_manifold(x) = best_manifold(GridInterface.gridify(x))

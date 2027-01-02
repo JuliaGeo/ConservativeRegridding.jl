@@ -15,6 +15,7 @@ using ClimaCore:
 import ClimaCore
 
 import GridInterface
+using GridInterface.Caches: DERIVED_VERBS
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facecolumnmajor,
     FaceSeams, seamcross
@@ -43,6 +44,8 @@ GOCore.best_manifold(topology::Topologies.Topology2D) = GOCore.best_manifold(top
 GOCore.best_manifold(space::ClimaCore.Spaces.AbstractSpectralElementSpace) = GOCore.best_manifold(Spaces.topology(space))
 
 GOCore.best_manifold(field::ClimaCore.Fields.Field) = GOCore.best_manifold(getfield(field, :space))
+ConservativeRegridding.declared_manifold(x::Union{Topologies.Topology2D, ClimaCore.Spaces.AbstractSpectralElementSpace,
+        ClimaCore.Fields.Field}) = GOCore.best_manifold(x)
 
 ## Node extraction helpers for spectral element fields
 """
@@ -750,6 +753,7 @@ struct ClimaCoreCubedSphereGrid{P<:AbstractArray{<:UnitSphericalPoint,3},O,E,M}
     seams::FaceSeams
 end
 @structured_quadrilateral ClimaCoreCubedSphereGrid except = (chunks(g),)
+GridInterface.derivedverbs(::ClimaCoreCubedSphereGrid) = DERIVED_VERBS
 function ClimaCoreCubedSphereGrid(topology::Topologies.Topology2D{<:ClimaComms.AbstractCommsContext,<:Meshes.AbstractCubedSphere})
     mesh = topology.mesh
     corners = stack(coords_for_face(mesh, f) for f in 1:6)

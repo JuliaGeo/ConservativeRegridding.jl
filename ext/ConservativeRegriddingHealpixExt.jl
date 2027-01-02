@@ -12,11 +12,13 @@ import Healpix
 
 import GridInterface
 using GridInterface: UnitSphericalPoint
+using GridInterface.Caches: DERIVED_VERBS
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facecolumnmajor,
     FaceSeams, seamcross
 
 GOCore.best_manifold(::Healpix.HealpixMap{T, O}) where {T, O <: Healpix.Order} = GO.Spherical()
+ConservativeRegridding.declared_manifold(map::Healpix.HealpixMap) = GOCore.best_manifold(map)
 
 #=
 ## Helper Functions
@@ -98,6 +100,8 @@ struct HealpixMapGrid{O<:Healpix.Order}
     seams::FaceSeams
 end
 @structured_quadrilateral HealpixMapGrid except = (cellshape, has_analytic_location, cellat)
+const _HEALPIXMAP_DERIVED = filter(!=(GridInterface.cellat), DERIVED_VERBS)
+GridInterface.derivedverbs(::HealpixMapGrid) = _HEALPIXMAP_DERIVED
 function HealpixMapGrid{O}(res::Healpix.Resolution) where {O<:Healpix.Order}
     g = HealpixMapGrid{O}(res, FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
     return HealpixMapGrid{O}(res, FaceSeams(g))

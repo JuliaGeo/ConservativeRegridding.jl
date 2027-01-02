@@ -59,7 +59,6 @@ end
 
 bathy(λ, φ) = (abs(φ) < 40 && 0 < mod(λ, 360) < 60) || φ > 75 ? 10.0 : -1000.0
 
-const SUBSET_EXTENT_GAP = "GridAndTree forwards every verb in WRAPPED_VERBS"
 const DIAMOND_DUAL_GAPS = ["vertex fans wind CCW about the vertex", "dual cells are valid CCW rings"]
 
 # (name, native grid thunk, grid under test (`grid_of` the native, or a provider view of it),
@@ -70,13 +69,12 @@ const CASES = [
     ("TripolarGrid F-pivot 120x60", () -> TripolarGrid(size=(120, 60, 1), fold_topology=FaceFolded),
         grid_of, OcExt.OceananigansCurvilinearGrid, 1, String[]),
     # the U-pivot provider's active-cell views (the layout `Regridder` regrids, `FoldedLayoutGrid`,
-    # is checked in extensions/oceananigans.jl); a Subset's grid_extent is the members' union
-    # while its GridAndTree answers the tree root (the parent's whole-sphere cap)
+    # is checked in extensions/oceananigans.jl)
     ("TripolarGrid U-pivot 120x60 (unique cells)", () -> TripolarGrid(size=(120, 60, 1), fold_topology=CenterFolded),
-        g -> OcExt.unique_cells(OcExt.structured_grid(g)), Subset, 1, [SUBSET_EXTENT_GAP]),
+        g -> OcExt.unique_cells(OcExt.structured_grid(g)), Subset, 1, String[]),
     ("TripolarGrid U-pivot, masked (wet cells)",
         () -> ImmersedBoundaryGrid(TripolarGrid(size=(40, 20, 2), z=(-1000, 0)), GridFittedBottom(bathy)),
-        OcExt.wet_cells, Subset, 1, [SUBSET_EXTENT_GAP]),
+        OcExt.wet_cells, Subset, 1, String[]),
     ("RotatedLatitudeLongitudeGrid 90x40", () -> RotatedLatitudeLongitudeGrid(size=(90, 40, 1), longitude=(0, 360), latitude=(-90, 90), z=(0, 1), north_pole=(70, 55)),
         grid_of, OcExt.OceananigansCurvilinearGrid, 1, String[]),
     ("RectilinearGrid 100x100 (planar)", () -> RectilinearGrid(size=(100, 100), x=(0, 2), y=(0, 2), topology=(Periodic, Periodic, Flat)),

@@ -131,11 +131,10 @@ end
     @test R.intersections == Rgiven.intersections
     @test R.src_areas == Rgiven.src_areas && R.dst_areas == Rgiven.dst_areas
 
-    # The provider answers `cell_boundary` itself, so stored vertices do not make its
-    # polygons cheap.  `Regridder` stores the polygons on top of them.
-    stored = ConservativeRegridding.with_stored_geometry(GridInterface.gridify(src))
-    @test stored isa GridInterface.GridAndGeometry
-    @test parent(stored) isa GridInterface.Structured.GridAndFaceMatrices
+    # The provider answers `cell_boundary` itself, so its rings are stored and not the
+    # lattice vertices.
+    stored = ConservativeRegridding.cached_grid(GridInterface.gridify(src))
+    @test stored isa GridInterface.GridAndCache && haskey(stored.entries, :cell_boundary) && !haskey(stored.entries, :facevertex)
     @test !GridInterface.has_expensive_cell_geometry(stored)
 
     # Constant-field preservation: canary for partition gaps/overlaps and for

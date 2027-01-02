@@ -77,10 +77,10 @@ end
     # Construct STRtrees from the polygons
     str1 = SortTileRecursiveTree.STRtree(polys1)
     str2 = SortTileRecursiveTree.STRtree(polys2)
-    # Pair each polygon vector with its STRtree through `GridAndTree`, so the regridder
+    # Pair each polygon vector with its STRtree through `GridAndCache`, so the regridder
     # reuses the tree instead of building the fallback R-tree.
-    str_tree1 = GridInterface.GridAndTree(PolygonVectorGrid(GO.Planar(), polys1), str1)
-    str_tree2 = GridInterface.GridAndTree(PolygonVectorGrid(GO.Planar(), polys2), str2)
+    str_tree1 = GridInterface.GridAndCache(PolygonVectorGrid(GO.Planar(), polys1), GridInterface.treeify => GridInterface.Given(str1))
+    str_tree2 = GridInterface.GridAndCache(PolygonVectorGrid(GO.Planar(), polys2), GridInterface.treeify => GridInterface.Given(str2))
 
     R = ConservativeRegridding.Regridder(GO.Planar(), str_tree1, str_tree2; normalize=false)
     A = R.intersections

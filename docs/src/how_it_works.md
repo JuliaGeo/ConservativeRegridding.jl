@@ -20,7 +20,7 @@ The tree is a `SpatialTreeInterface` tree whose leaves emit cell indices. It ans
 |---|---|
 | structured (`GridInterface.Structured`: the longitude-latitude, tripolar, cubed-sphere, HEALPix, ... providers) | a quadtree cursor over its index ranges |
 | a `Subset` of a grid (the wet cells of an ocean grid, the unique cells of a folded layout) | the parent's tree restricted by `GridInterface.subtree`: the same nodes and extents, children whose `index_span` misses every member dropped, leaves emitting members only |
-| `GridAndTree(grid, tree)` | the stored `tree` |
+| `GridAndCache(grid, treeify => Given(tree))` | the given `tree` |
 | anything else | an STR R-tree over the cell extents |
 
 A cell index is the linear index of that cell's value in the field (the `vec` of the underlying array), so the weight matrix is indexed by field indices directly.

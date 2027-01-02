@@ -141,21 +141,21 @@ end
 
 @testset "Regridder stores the cells of curvilinear and cubed-sphere providers" begin
     lonlat = LatitudeLongitudeGrid(size=(36, 18, 1), longitude=(0, 360), latitude=(-90, 90), z=(0, 1))
-    # Each native grid with the wrapper `Regridder` puts around its provider.
+    # Each native grid with the entry `Regridder` holds beside its provider.
     # A structured quadrilateral provider gets its vertices stored.
-    # The U-pivot layout grid is not one, so it gets its polygons stored.
+    # The U-pivot layout grid is not one, so it gets its rings stored.
     grids = (
         RotatedLatitudeLongitudeGrid(size=(30, 14, 1), longitude=(0, 360), latitude=(-90, 90), z=(0, 1), north_pole=(70, 55)) =>
-            GridInterface.Structured.GridAndFaceMatrices,
-        TripolarGrid(size=(40, 20, 1), fold_topology=CenterFolded) => GridInterface.GridAndGeometry,
-        ConformalCubedSphereGrid(; panel_size=(8, 8, 1), z=(0, 1)) => GridInterface.Structured.GridAndFaceMatrices,
+            :facevertex,
+        TripolarGrid(size=(40, 20, 1), fold_topology=CenterFolded) => :cell_boundary,
+        ConformalCubedSphereGrid(; panel_size=(8, 8, 1), z=(0, 1)) => :facevertex,
     )
-    for (native, Wrapper) in grids
+    for (native, entry) in grids
         # Every read converts stored longitudes and latitudes.
         grid = GridInterface.gridify(native)
         @test GridInterface.has_expensive_cell_geometry(grid)
-        wrapped = ConservativeRegridding.with_stored_geometry(grid)
-        @test wrapped isa Wrapper
+        wrapped = ConservativeRegridding.cached_grid(grid)
+        @test wrapped isa GridInterface.GridAndCache && haskey(wrapped.entries, entry)
         @test parent(wrapped) === grid
         @test !GridInterface.has_expensive_cell_geometry(wrapped)
 

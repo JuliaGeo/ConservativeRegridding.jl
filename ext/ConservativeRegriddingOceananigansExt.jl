@@ -22,6 +22,7 @@ import Extents
 import GridInterface
 using GridInterface: UnitSphericalPoint, SmallVector
 using SmallCollections: push
+using GridInterface.Caches: DERIVED_VERBS
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
     has_faceaxes, faceaxes, facecoords, faceperiod, blockextent, FaceSeams, seamcross
@@ -131,6 +132,9 @@ GOCore.best_manifold(grid::Oceananigans.MultiRegion.MultiRegionGrid) =
     GOCore.best_manifold(Oceananigans.MultiRegion.getregion(grid, 1))
 
 GOCore.best_manifold(field::Oceananigans.Field) = GOCore.best_manifold(field.grid)
+ConservativeRegridding.declared_manifold(x::Union{Oceananigans.RectilinearGrid, Oceananigans.LatitudeLongitudeGrid,
+        Oceananigans.OrthogonalSphericalShellGrid, Oceananigans.ImmersedBoundaryGrid,
+        Oceananigans.MultiRegion.MultiRegionGrid, Oceananigans.Field}) = GOCore.best_manifold(x)
 
 # Extend the `on_architecture` method for a `Regridder` object
 on_architecture(arch, r::Regridder) =
@@ -193,6 +197,10 @@ struct OceananigansLatLonGrid{X,Y,M}
     ysc::Vector{NTuple{2,Float64}}
 end
 @structured_quadrilateral OceananigansLatLonGrid except = (maxneighbors(g, ::Vertex),)
+GridInterface.derivedverbs(::OceananigansLatLonGrid) = DERIVED_VERBS
+# the planar method of `blockextent` below
+const _PLANAR_LATLON_DERIVED = filter(!=(blockextent), DERIVED_VERBS)
+GridInterface.derivedverbs(::OceananigansLatLonGrid{<:Any,<:Any,<:GOCore.Planar}) = _PLANAR_LATLON_DERIVED
 function OceananigansLatLonGrid(grid::Oceananigans.LatitudeLongitudeGrid)
     Nx, Ny, _ = size(grid)
     TX, _, _ = Oceananigans.Grids.topology(grid)
@@ -269,6 +277,8 @@ struct OceananigansCurvilinearGrid{A,M}
     collapsed::NTuple{2,Bool}
 end
 @structured_quadrilateral OceananigansCurvilinearGrid except = (maxneighbors(g, ::Vertex), neighbors)
+const _CURVILINEAR_DERIVED = filter(!=(GridInterface.neighbors), DERIVED_VERBS)
+GridInterface.derivedverbs(::OceananigansCurvilinearGrid) = _CURVILINEAR_DERIVED
 function OceananigansCurvilinearGrid(grid::Oceananigans.OrthogonalSphericalShellGrid)
     Nx, Ny, _ = size(grid)
     TX, TY, _ = Oceananigans.Grids.topology(grid)
@@ -315,10 +325,13 @@ duplicated half of a U-pivot fold row (the whole grid otherwise).
 """
 function unique_cells(g::OceananigansCurvilinearGrid)
     g.fold === :center || return GridInterface.subset(g, 1:GridInterface.ncells(g))
+    return GridInterface.subset(g, _primary_cells(g))
+end
+# The indices of the unique cells of a U-pivot layout.  Lazy: O(1), not O(ncells).
+function _primary_cells(g::OceananigansCurvilinearGrid)
     Nq, Nh = g.Nx ÷ 4, g.Nx ÷ 2
     off = (g.Ny - 1) * g.Nx
-    # lazy: O(1), not O(ncells)
-    return GridInterface.subset(g, GridInterface.RangeCat([1:off+Nq, off+Nh+1:off+Nh+Nq]))
+    return GridInterface.RangeCat([1:off+Nq, off+Nh+1:off+Nh+Nq])
 end
 unique_cells(g) = GridInterface.subset(g, 1:GridInterface.ncells(g))
 
@@ -397,6 +410,7 @@ struct OceananigansCubedSphereGrid{A,M}
     seams::FaceSeams
 end
 @structured_quadrilateral OceananigansCubedSphereGrid
+GridInterface.derivedverbs(::OceananigansCubedSphereGrid) = DERIVED_VERBS
 function OceananigansCubedSphereGrid(grid::Oceananigans.MultiRegion.MultiRegionGrid)
     ps = ntuple(k -> Oceananigans.MultiRegion.getregion(grid, k), 6)
     Nx, Ny, _ = size(ps[1])
@@ -454,6 +468,10 @@ struct FoldedLayoutGrid{G<:OceananigansCurvilinearGrid}
     grid::G
 end
 GridInterface.isgrid(::FoldedLayoutGrid) = true
+# the verbs that treat the ghosts apart have methods below
+const _FOLDED_DERIVED = filter(!in((GridInterface.cell_corners, GridInterface.cell_area, GridInterface.cell_extent,
+        GridInterface.cell_centroid, GridInterface.cell_contains, GridInterface.treeify, GridInterface.neighbors)), DERIVED_VERBS)
+GridInterface.derivedverbs(::FoldedLayoutGrid) = _FOLDED_DERIVED
 @inline function _isghost(g::FoldedLayoutGrid, k::Integer)
     _, i, j = facecell(g.grid, Int(k))
     return j == g.grid.Ny && !_isprimary(g.grid, i)
@@ -487,7 +505,7 @@ for H in (GridInterface.Balanced, GridInterface.ForSweeps, GridInterface.ForQuer
 end
 # the provider's quadtree, its leaves skipping the ghosts and emitting the layout's indices
 GridInterface.treeify(g::FoldedLayoutGrid, n::Integer) =
-    Structured.MaskedCursor{false}(GridInterface.treeify(g.grid, n), GridInterface.parentindices(unique_cells(g.grid)))
+    Structured.MaskedCursor{false}(GridInterface.treeify(g.grid, n), _primary_cells(g.grid))
 GridInterface.has_analytic_location(::FoldedLayoutGrid) = false
 GridInterface.has_analytic_neighbors(::FoldedLayoutGrid) = true
 GridInterface.neighbors(g::FoldedLayoutGrid, k::Integer; kw...) = GridInterface.neighbors(g.grid, k; kw...)
