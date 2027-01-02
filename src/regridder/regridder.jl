@@ -2,7 +2,7 @@ import GeometryOps as GO
 import GeometryOpsCore as GOCore
 import GeoInterface as GI
 using GridInterface: cell_extent, cellshape, CellShape, GeneralCells
-using GridInterface.Caches: GridAndCache
+using GridInterface.Caches: GridAndCache, has_cell_extent_leaves
 
 const DEFAULT_MANIFOLD = GeometryOps.Planar()
 const DEFAULT_FLOATTYPE = Float64
@@ -89,10 +89,10 @@ Keywords:
   [`intersection_algorithm`](@ref)`(manifold, src, dst)` returns.
 - `normalize`: divide the matrix and the areas by the largest matrix entry.
 - `threaded`: search and assemble on several tasks.
-- `autowrap`: experimental.  When `true`, each grid is wrapped in a
-  `GridInterface.GridAndCache` while the regridder is built.  It holds the extent of
-  every cell and the tree with its node extents.  Where
-  `GridInterface.has_expensive_cell_geometry` is `true` it also holds the cells, as the
+- `autowrap`: experimental.  When `true`, what is read many times is held in a
+  `GridInterface.GridAndCache` while the regridder is built: the extents of the tree's
+  nodes and leaves where they are expensive, and where
+  `GridInterface.has_expensive_cell_geometry` is `true` also the cells, as the
   vertices of a structured quadrilateral grid and the rings or polygons of any other.
   It costs memory in proportion to the number of cells and does not change the result.
   Pass `false` to compute everything from the grid on each read.
@@ -136,10 +136,10 @@ function Regridder(
     end
 
     # Every cell is read once per candidate pair and once more for its area.
-    dst = autowrap ? cached_grid(dst_grid) : dst_grid
-    src = autowrap ? cached_grid(src_grid) : src_grid
-    dst_tree = treeify(dst; leaf_capacity = ForSweeps())
-    src_tree = treeify(src; leaf_capacity = ForSweeps())
+    dst = autowrap ? cached_cells(dst_grid) : dst_grid
+    src = autowrap ? cached_cells(src_grid) : src_grid
+    dst_tree = autowrap ? cached_tree(dst) : treeify(dst; leaf_capacity = ForSweeps())
+    src_tree = autowrap ? cached_tree(src) : treeify(src; leaf_capacity = ForSweeps())
 
     _threaded = booltype(threaded)
 
@@ -171,11 +171,14 @@ function Regridder(
     return regridder
 end
 
-# `grid` with what the dual walk and the clipping read many times held beside it. The
-# polygons are held only where they are expensive. The walk reads the extent of a node once
-# per pair of nodes and that of a cell once per pair of leaves, on every grid. The tree
-# comes last, so that it is built from the polygons and extents already held.
-cached_grid(grid) = GridAndCache(grid, cell_geometry, cell_extent, treeify => ForSweeps())
+# What the clipping and the areas read: `grid` with its cells held, or `grid` itself where
+# reading a cell is cheap.
+cached_cells(grid) = GridAndCache(grid, cell_geometry)
+
+# What the dual walk reads: the tree of `grid` with its node extents held. The cell extents
+# are held only for a tree whose leaves read them. An R-tree stores its own.
+cached_tree(grid) = treeify(has_cell_extent_leaves(grid) ?
+    GridAndCache(grid, cell_extent, treeify => ForSweeps()) : GridAndCache(grid, treeify => ForSweeps()))
 
 """
     intersection_algorithm(manifold, src, dst) -> GeometryOps algorithm

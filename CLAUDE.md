@@ -45,7 +45,7 @@ GridInterface grids (`ncells`, `cell_geometry`, `treeify`) — GridInterface's `
 ### Regridder (`src/regridder/`)
 
 **`Regridder`** (`regridder.jl`): Stores a sparse intersection matrix, source/destination area vectors, and temporary work arrays.
-- Constructor: `Regridder(dst, src)` auto-detects manifold, turns inputs into GridInterface grids (`input_grid`, which calls `GridInterface.gridify`), wraps each with `cached_grid`, a `GridInterface.GridAndCache` of `cell_geometry` (held only where it is expensive), `cell_extent` and the `ForSweeps()` tree (the experimental `autowrap` keyword, on by default), treeifies them (`GridInterface.treeify(g; leaf_capacity = ForSweeps())`), runs dual DFS, computes intersections
+- Constructor: `Regridder(dst, src)` auto-detects manifold, turns inputs into GridInterface grids (`input_grid`, which calls `GridInterface.gridify`), holds the cells (`cached_cells`) and the tree with its extents (`cached_tree`) in `GridInterface.GridAndCache`s, each only where it is expensive (the experimental `autowrap` keyword, on by default), treeifies them (`GridInterface.treeify(g; leaf_capacity = ForSweeps())`), runs dual DFS, computes intersections
 - `transpose(regridder)` returns reverse-direction regridder sharing underlying data (no copy)
 - `normalize!` scales intersection matrix by its maximum value
 

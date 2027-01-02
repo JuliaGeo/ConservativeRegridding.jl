@@ -22,7 +22,7 @@ import Extents
 import GridInterface
 using GridInterface: UnitSphericalPoint, SmallVector
 using SmallCollections: push
-using GridInterface.Caches: DERIVED_VERBS
+using GridInterface.Caches: DERIVED_VERBS, derivedverbs_except
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
     has_faceaxes, faceaxes, facecoords, faceperiod, blockextent, FaceSeams, seamcross
@@ -199,8 +199,7 @@ end
 @structured_quadrilateral OceananigansLatLonGrid except = (maxneighbors(g, ::Vertex),)
 GridInterface.derivedverbs(::OceananigansLatLonGrid) = DERIVED_VERBS
 # the planar method of `blockextent` below
-const _PLANAR_LATLON_DERIVED = filter(!=(blockextent), DERIVED_VERBS)
-GridInterface.derivedverbs(::OceananigansLatLonGrid{<:Any,<:Any,<:GOCore.Planar}) = _PLANAR_LATLON_DERIVED
+GridInterface.derivedverbs(::OceananigansLatLonGrid{<:Any,<:Any,<:GOCore.Planar}) = derivedverbs_except(blockextent)
 function OceananigansLatLonGrid(grid::Oceananigans.LatitudeLongitudeGrid)
     Nx, Ny, _ = size(grid)
     TX, _, _ = Oceananigans.Grids.topology(grid)
@@ -277,8 +276,7 @@ struct OceananigansCurvilinearGrid{A,M}
     collapsed::NTuple{2,Bool}
 end
 @structured_quadrilateral OceananigansCurvilinearGrid except = (maxneighbors(g, ::Vertex), neighbors)
-const _CURVILINEAR_DERIVED = filter(!=(GridInterface.neighbors), DERIVED_VERBS)
-GridInterface.derivedverbs(::OceananigansCurvilinearGrid) = _CURVILINEAR_DERIVED
+GridInterface.derivedverbs(::OceananigansCurvilinearGrid) = derivedverbs_except(GridInterface.neighbors)
 function OceananigansCurvilinearGrid(grid::Oceananigans.OrthogonalSphericalShellGrid)
     Nx, Ny, _ = size(grid)
     TX, TY, _ = Oceananigans.Grids.topology(grid)
@@ -469,9 +467,10 @@ struct FoldedLayoutGrid{G<:OceananigansCurvilinearGrid}
 end
 GridInterface.isgrid(::FoldedLayoutGrid) = true
 # the verbs that treat the ghosts apart have methods below
-const _FOLDED_DERIVED = filter(!in((GridInterface.cell_corners, GridInterface.cell_area, GridInterface.cell_extent,
-        GridInterface.cell_centroid, GridInterface.cell_contains, GridInterface.treeify, GridInterface.neighbors)), DERIVED_VERBS)
-GridInterface.derivedverbs(::FoldedLayoutGrid) = _FOLDED_DERIVED
+GridInterface.derivedverbs(::FoldedLayoutGrid) = derivedverbs_except(GridInterface.cell_corners, GridInterface.cell_area,
+    GridInterface.cell_extent, GridInterface.cell_centroid, GridInterface.cell_contains, GridInterface.treeify, GridInterface.neighbors)
+# the leaves of the masked quadtree carry the provider's extents, which are those of the cells they emit
+GridInterface.has_cell_extent_leaves(::FoldedLayoutGrid) = true
 @inline function _isghost(g::FoldedLayoutGrid, k::Integer)
     _, i, j = facecell(g.grid, Int(k))
     return j == g.grid.Ny && !_isprimary(g.grid, i)

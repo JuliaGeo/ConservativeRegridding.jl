@@ -12,7 +12,7 @@ import StaticArrays: SA, SVector
 
 import GridInterface
 using GridInterface: UnitSphericalPoint
-using GridInterface.Caches: DERIVED_VERBS
+using GridInterface.Caches: DERIVED_VERBS, derivedverbs_except
 using GridInterface.Structured
 import GridInterface.Structured: nfaces, facesize, facevertex, faceindex, facecell, facecross, facefan,
     facecolumnmajor, has_faceaxes, faceaxes, facecoords, faceperiod, FaceSeams, seamcross

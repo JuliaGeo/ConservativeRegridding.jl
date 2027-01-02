@@ -154,7 +154,7 @@ end
         # Every read converts stored longitudes and latitudes.
         grid = GridInterface.gridify(native)
         @test GridInterface.has_expensive_cell_geometry(grid)
-        wrapped = ConservativeRegridding.cached_grid(grid)
+        wrapped = ConservativeRegridding.cached_cells(grid)
         @test wrapped isa GridInterface.GridAndCache && haskey(wrapped.entries, entry)
         @test parent(wrapped) === grid
         @test !GridInterface.has_expensive_cell_geometry(wrapped)

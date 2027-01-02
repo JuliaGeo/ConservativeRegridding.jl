@@ -122,8 +122,7 @@ struct OctaHEALPixRingGrid
     seams::FaceSeams
 end
 @structured_quadrilateral OctaHEALPixRingGrid except = (cellshape, cell_boundary, cell_corners)
-const _OCTAHEALPIX_DERIVED = filter(!=(GridInterface.cell_corners), DERIVED_VERBS)
-GridInterface.derivedverbs(::OctaHEALPixRingGrid) = _OCTAHEALPIX_DERIVED
+GridInterface.derivedverbs(::OctaHEALPixRingGrid) = derivedverbs_except(GridInterface.cell_corners)
 function OctaHEALPixRingGrid(nside::Integer)
     g = OctaHEALPixRingGrid(Int(nside), FaceSeams(Matrix{Tuple{Int,Int}}(undef, 0, 0)))
     return OctaHEALPixRingGrid(Int(nside), FaceSeams(g))

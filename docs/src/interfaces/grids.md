@@ -1,5 +1,9 @@
 # Grid Interface
 
+```@meta
+CurrentModule = ConservativeRegridding
+```
+
 ConservativeRegridding regrids [GridInterface](https://github.com/JuliaGeo/GridInterface.jl)
 grids. `Regridder(dst, src)` does four things:
 
@@ -120,16 +124,20 @@ unrelated vertices or whose cells contain holes.
 ## Storing what the sweep reads
 
 The sweep reads the same extents and polygons many times. `Regridder` holds them
-beside the grid while it builds the weights:
+beside the grid while it builds the weights, the cells for the clipping and the tree
+for the sweep:
 
 ```julia
 using GridInterface.Caches
 using GridInterface: cell_geometry, cell_extent, treeify
-GridAndCache(grid, cell_geometry, cell_extent, treeify => GridInterface.ForSweeps())
+cells = GridAndCache(grid, cell_geometry)
+tree = treeify(GridAndCache(cells, cell_extent, treeify => GridInterface.ForSweeps()))
 ```
 
-- The extent of every cell is stored. A tree that computes its node extents keeps
-  each one from its first visit.
+- The extent of every cell is stored where it is costly
+  (`GridInterface.has_expensive_cell_extent`) and the leaves of the tree read it
+  (`GridInterface.has_cell_extent_leaves`). An R-tree has extents of its own.
+- A tree that computes its node extents keeps each one from its first visit.
 - The cells are stored only for a grid whose polygons are costly to compute. It says
   so with `GridInterface.has_expensive_cell_geometry(::MyGrid) = true`.
 - A structured quadrilateral grid then stores its vertices. Any other grid whose
@@ -139,13 +147,20 @@ GridAndCache(grid, cell_geometry, cell_extent, treeify => GridInterface.ForSweep
 Say which verbs your grid leaves to GridInterface, so that they read what is held:
 
 ```julia
-using GridInterface.Caches: DERIVED_VERBS
-GridInterface.derivedverbs(::MyGrid) = filter(!=(GridInterface.cell_geometry), DERIVED_VERBS)
+using GridInterface.Caches: derivedverbs_except
+GridInterface.derivedverbs(::MyGrid) = derivedverbs_except(GridInterface.cell_geometry)
 ```
 
 Leave out each verb that your type has a method for. Without `derivedverbs` the
 weights are the same, but the tree is built from the grid and computes the
 polygons and extents again.
+
+A grid with its own `treeify` also says whether the leaves of its tree carry
+`cell_extent(grid, i)`, so that they read the stored extents:
+
+```julia
+GridInterface.has_cell_extent_leaves(::MyGrid) = true
+```
 
 This is the experimental `autowrap` keyword of [`Regridder`](@ref). Pass
 `autowrap = false` to switch it off. The result is the same either way.
